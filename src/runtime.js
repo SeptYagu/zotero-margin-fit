@@ -33,6 +33,7 @@ var MarginFitRuntime = (() => {
       this.appliedEpoch = -1; this.restores = []; this.listeners = [];
       this.prefetchedEpoch = -1; this.refiningEpoch = null;
       this.inputFlushTimer = null;
+      this.pendingSpread = null;
       this.session.setEnabled(host.enabled());
       this.metrics = { writes: [], fallback: 0 };
       const width = view.zoomPageWidth, height = view.zoomPageHeight, stats = view._onChangeViewStats;
@@ -46,6 +47,10 @@ var MarginFitRuntime = (() => {
       }));
       this.restores.push(C.hook(view, "_onChangeViewStats", data => stats.call(view,
         host.enabled() ? into(this.win,{ ...data, canZoomReset: true }) : data)));
+      const setSpreadMode = view.setSpreadMode;
+      if (typeof setSpreadMode === "function")
+        this.restores.push(C.hook(view, "setSpreadMode", spread =>
+          this.changeSpread(spread, () => setSpreadMode.call(view, spread))));
       // Handle explicit Zotero page commands at their source, without a second
       // post-navigation recenter. Width Fit retains the native navigation path.
       for (const [name, direction] of [["navigateToNextPage",1],["navigateToPreviousPage",-1]]) {
@@ -109,10 +114,9 @@ var MarginFitRuntime = (() => {
       });
       this.bus("rotationchanging", () => { this.manual = false; this.input(); });
       this.bus("pagechanging", () => { if (!this.muted) this.input(); });
-      // Keep the toolbar in sync when the user selects a native spread mode via View.
       this.bus("spreadmodechanged", () => {
-        if(this.mode==="height")
-          this.lastPage=C.spreadStart(this.viewer.currentPageNumber,this.viewer.spreadMode);
+        if (this.mode === "height")
+          this.lastPage = C.spreadStart(this.viewer.currentPageNumber, this.viewer.spreadMode);
         this.host.updateButtons?.();
       });
       if (this.win.ResizeObserver) {
@@ -141,6 +145,38 @@ var MarginFitRuntime = (() => {
       this.listeners.push(() => this.app.eventBus.off(type, fn));
     }
     cancelTimer() { this.host.clearTimeout(this.timer); this.timer = null; }
+    async changeSpread(spread, commit) {
+      const mode = this.mode;
+      this.pendingSpread = null;
+      if (!this.host.enabled() || mode === "off") return commit();
+      if (spread === this.viewer.spreadMode) return;
+
+      const pending = { spread };
+      this.pendingSpread = pending;
+      const valid = () => !this.closed && this.pendingSpread === pending &&
+        this.mode === mode && this.host.enabled();
+      try {
+        // Prepare both visible sheets while PDF.js is still showing the old layout.
+        this.session.allowExplicitRequest?.();
+        while (valid()) {
+          const current = this.viewer.currentPageNumber;
+          const page = mode === "height" ? C.spreadStart(current, spread) : current;
+          const rotation = this.viewer.getPageView(page-1).viewport.rotation;
+          const record = await this.session.visible(page, rotation, valid);
+          if (!record || !valid()) return;
+          if (mode === "height" && spread && page < this.session.count && C.spreadStart(page+1, spread) === page) {
+            await this.session.visible(page+1, this.viewer.getPageView(page).viewport.rotation, valid);
+            if (!valid()) return;
+          }
+          // A page turn during detection supersedes the prepared page.
+          if (this.viewer.currentPageNumber !== current ||
+              this.viewer.getPageView(page-1).viewport.rotation !== rotation) continue;
+          await this.fitPage(page, { record, commit });
+          return;
+        }
+      } catch (error) { this.failure(error); }
+      finally { if (this.pendingSpread === pending) this.pendingSpread = null; }
+    }
     ensureContinuous() {
       // Older versions switched PDF.js into one-page PAGE mode. Its scrollbar
       // cannot address the rest of the PDF; content-height fitting must keep
@@ -378,6 +414,7 @@ var MarginFitRuntime = (() => {
     suspendMode() {
       // Preserve PDF zoom/scroll position; cancel any pending automatic fit.
       this.epoch++; this.cancelTimer();
+      this.pendingSpread = null;
       this.userHeldPage=null; this.bamboo=null; this.manual=false;
       this.host.indexer?.stop(this);
     }
@@ -405,28 +442,38 @@ var MarginFitRuntime = (() => {
     async request(mode) {
       this.mode = mode; this.host.setMode(mode);
       if (this.host.enabled()) this.ensureContinuous();
+      return this.fitPage(this.page());
+    }
+    async fitPage(p, layout = null) {
       // Explicit commands intentionally override the user's held position.
       this.userHeldPage = null;
       this.bamboo=null;
       this.manual = false; this.epoch++; this.cancelTimer();
       this.anchor = this.viewer.currentScale;
-      const token = this.epoch, p = this.page();
+      const token = this.epoch;
+      const valid = () => !this.closed && this.host.enabled() && token === this.epoch;
       // Explicit Fit has foreground priority, never waiting for the distant
       // L1 sample sequence or the background idle cooldown.
       this.session.allowExplicitRequest?.();
       try {
         const rotation = this.viewer.getPageView(p-1).viewport.rotation;
         this.session.visit(p, rotation);
-        const record = await this.session.visible(p, rotation,
-          () => !this.closed && this.host.enabled() && token === this.epoch);
-        if (!record || this.closed || token !== this.epoch || !this.host.enabled()) return;
+        const record = layout ? layout.record : await this.session.visible(p, rotation, valid);
+        if (!record || !valid()) return;
+        if (layout) {
+          this.host.clearTimeout(this.inputFlushTimer);
+          this.inputFlushTimer = null;
+          this.muted = true;
+          layout.commit();
+        }
         if (record.quality !== "reliable") this.fallback(record.reason);
         if (record.quality === "reliable" || this.mode === "height")
-          await this.apply(record, p, token, true);
-        if (this.closed || token !== this.epoch || !this.host.enabled()) return;
+          await this.apply(record, p, token, true, false, false, !!layout);
+        if (!valid()) return;
         this.appliedEpoch = token;
         this.arm();
       } catch (error) { this.failure(error); }
+      finally { if (layout && token === this.epoch) this.muted = false; }
     }
     failure(error) {
       if (this.closed || /dead object/i.test(String(error))) this.close(true);
@@ -510,7 +557,7 @@ var MarginFitRuntime = (() => {
       const force=current<range.lo-0.01 || current>range.hi+0.01;
       return {target,force};
     }
-    async apply(record, p, token, explicit = false, initial = false, navigation = false) {
+    async apply(record, p, token, explicit = false, initial = false, navigation = false, layoutChange = false) {
       const valid = () => !this.closed && this.host.enabled() &&
         this.mode !== "off" && token === this.epoch &&
         alive(this.app) && alive(this.container) &&
@@ -560,10 +607,10 @@ var MarginFitRuntime = (() => {
           scaled = true;
           this.metrics.writes.push({ type: "scale", page: p, value: this.anchor, explicit, time: this.host.now() });
         }
-        // A layout turn is needed only after a real scale change. When only
-        // checking the next nearly-identical page, stay entirely synchronous.
-        // A content-page jump skips the extra layout turn after an unchanged scale.
-        if (scaled && !navigation) await new Promise(resolve => this.host.setTimeout(resolve, 0));
+        // Layout switches and page jumps read the new geometry immediately so
+        // zoom and scrolling reach the same frame.
+        if (scaled && !navigation && !layoutChange)
+          await new Promise(resolve => this.host.setTimeout(resolve, 0));
         if (!valid()) return;
         if (!valid()) return;
         const page = this.viewer.getPageView(p-1);
@@ -636,6 +683,7 @@ var MarginFitRuntime = (() => {
     toggle() {
       if (this.closed) return;
       this.epoch++; this.cancelTimer(); this.manual = false; this.muted = false;
+      this.pendingSpread = null;
       this.userHeldPage = null;
       this.host.clearTimeout(this.inputFlushTimer); this.inputFlushTimer = null;
       this.session.setEnabled(this.host.enabled());
@@ -650,6 +698,7 @@ var MarginFitRuntime = (() => {
       this.host.indexer?.stop(this);
       this.closed = true; this.epoch++; this.cancelTimer();
       this.host.clearTimeout(this.inputFlushTimer); this.inputFlushTimer = null;
+      this.pendingSpread = null;
       try { this.resize?.disconnect(); } catch (_) { /* frame already destroyed */ }
       for (const remove of this.listeners) try { remove(); } catch (_) { /* dead event target */ }
       for (const restore of this.restores.reverse()) try { restore(); } catch (_) { /* dead view */ }
@@ -1063,10 +1112,13 @@ var MarginFitRuntime = (() => {
     }
     cycleSpread(reader) {
       const view=reader._internalReader?._primaryView;
-      const viewer=this.controllers.get(view)?.viewer || view?._iframeWindow?.PDFViewerApplication?.pdfViewer;
+      const controller=this.controllers.get(view);
+      const viewer=controller?.viewer || view?._iframeWindow?.PDFViewerApplication?.pdfViewer;
       if(!viewer)return;
       // PDF.js SpreadMode: NONE=0, ODD=1, EVEN=2.
-      viewer.spreadMode=(viewer.spreadMode+1)%3;
+      const spread=((controller?.pendingSpread?.spread ?? viewer.spreadMode)+1)%3;
+      if (typeof view.setSpreadMode === "function") view.setSpreadMode(spread);
+      else viewer.spreadMode=spread;
       this.updateButtons();
     }
     clickMode(reader,mode) {

@@ -78,11 +78,82 @@ async function run(){try{
  assert(b.dataset.spreadMode==='1',"Button reflects external Odd Spreads selection");
  await c.snapToContent(5,3);await sleep(200);
  assert(c.lastPage===5 && v.spreadMode===1,"Height Fit navigates native Odd Spread 3-4 to 5-6");
+ // A layout change must fit the page already on screen, without another Fit click or page turn.
+ v.spreadMode=0;await sleep(180);
+ v.currentPageNumber=3;await sleep(180);
+ for(const page of [2,3,4])await c.session.visible(page,v.getPageView(page-1).viewport.rotation);
+ await c.request('height');
+ const contentEdges=start=>{
+   const box=c.spreadContent(start,c.session.cache.get(start));
+   const root=c.container.getBoundingClientRect();
+   return [box.left-root.left,box.top-root.top,
+     root.left+c.container.clientWidth-box.right,root.top+c.container.clientHeight-box.bottom];
+ };
+ const nextFrame=measure=>new Promise(resolve=>c.win.requestAnimationFrame(()=>resolve(measure())));
+ details.switchFits=[];
+ for(const mode of [1,2,0]){
+   const page=v.currentPageNumber;
+   const start=mode===1?page-(page%2===0?1:0):mode===2&&page>1?page-(page%2):page;
+   const scaleBefore=v.currentScale;
+   if(mode===2)reader.spreadMode=mode;
+   else b.click();
+   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start)}));
+   details.switchFits.push({mode,page,start,scaleBefore,scaleAfter:v.currentScale,firstFrame});
+   assert(firstFrame.mode===mode && firstFrame.edges.every(edge=>edge>=-5),
+     "First layout frame keeps all Height Fit content visible in layout "+mode);
+   const fits=await until(()=>c.appliedEpoch===c.epoch && c.lastPage===start &&
+     contentEdges(start).every(edge=>edge>=-5),480);
+   assert(fits,"Height Fit immediately fits the current page or spread in layout "+mode);
+ }
+ // Hold the second sheet's bounds as if its foreground detection were still running.
+ const page=v.currentPageNumber, start=page%2===0?page-1:page;
+ const visible=c.session.visible;
+ let awaitingBounds=false, releaseBounds;
+ const boundsReady=new Promise(resolve=>{releaseBounds=resolve;});
+ c.session.visible=function(target,...args){
+   if(target!==start+1)return visible.call(this,target,...args);
+   awaitingBounds=true;
+   return boundsReady.then(()=>visible.call(this,target,...args));
+ };
+ const originalPosition=[v.currentScale,c.container.scrollLeft,c.container.scrollTop];
+ const pending=c.view.setSpreadMode(1);
+ try {
+   assert(await until(()=>awaitingBounds,480),"Spread change prepares the second sheet's bounds");
+   assert(await nextFrame(()=>v.spreadMode===0 && [v.currentScale,c.container.scrollLeft,c.container.scrollTop]
+     .every((value,i)=>value===originalPosition[i])),"Original layout and position stay visible while bounds are pending");
+ } finally {
+   c.session.visible=visible;
+   releaseBounds();
+ }
+ assert(await nextFrame(()=>v.spreadMode===1 && contentEdges(start).every(edge=>edge>=-5)),
+   "Delayed bounds produce a fully fitted first frame");
+ await pending;
+ await c.view.setSpreadMode(0);
+ await c.request('width');
+ c.metrics.captureHorizontalFit=true;
+ details.widthSwitchFits=[];
+ for(const mode of [1,0]){
+   const page=v.currentPageNumber;
+   c.metrics.lastHorizontalFit=null;
+   if(mode===1)b.click();else c.view.setSpreadMode(mode);
+   const fits=await until(()=>{
+     const fit=c.metrics.lastHorizontalFit;
+     return v.spreadMode===mode && fit?.page===page && Math.min(fit.leftMargin,fit.rightMargin)>=-1;
+   },480);
+   details.widthSwitchFits.push({mode,page,current:v.currentPageNumber,fit:c.metrics.lastHorizontalFit});
+   assert(fits,"Width Fit immediately aligns the current page in layout "+mode);
+ }
+ c.toggleMode('width');
+ const writes=c.metrics.writes.length;
+ c.view.setSpreadMode(2);await sleep(170);
+ assert(c.mode==='off' && c.metrics.writes.length===writes,"Switching spreads with Fit OFF makes no plugin zoom or scroll writes");
+ await c.request('height');
  // Detect disabled: still update the native button without detection coupling.
  Services.prefs.setBoolPref('extensions.marginfit.enabled',false);await sleep(170);
  assert(!plugin.enabled(),"Detect switched OFF without losing native spread mode");
  b.click();await sleep(160);
- assert(v.spreadMode===2 && b.dataset.spreadMode==='2',"Spread selector works with detection OFF");
+ assert(v.spreadMode===0 && b.dataset.spreadMode==='0',"Spread selector works with detection OFF");
+ v.spreadMode=2;await sleep(160);
  await c.snapToPage(6,4);await sleep(220);
  assert(c.lastPage===6,"Native physical-page height navigation still follows current spread");
  await done(true);

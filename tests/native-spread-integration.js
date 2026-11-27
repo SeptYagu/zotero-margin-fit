@@ -90,6 +90,11 @@ async function run(){try{
      root.left+c.container.clientWidth-box.right,root.top+c.container.clientHeight-box.bottom];
  };
  const nextFrame=measure=>new Promise(resolve=>c.win.requestAnimationFrame(()=>resolve(measure())));
+ const viewportPosition=()=>[v.currentScale,c.container.scrollLeft,c.container.scrollTop];
+ const assertSettled=async(firstPosition,label)=>{
+   await sleep(650);
+   assert(viewportPosition().every((value,i)=>value===firstPosition[i]),label);
+ };
  details.switchFits=[];
  for(const mode of [1,2,0]){
    const page=v.currentPageNumber;
@@ -97,13 +102,14 @@ async function run(){try{
    const scaleBefore=v.currentScale;
    if(mode===2)reader.spreadMode=mode;
    else b.click();
-   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start)}));
+   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start),position:viewportPosition()}));
    details.switchFits.push({mode,page,start,scaleBefore,scaleAfter:v.currentScale,firstFrame});
    assert(firstFrame.mode===mode && firstFrame.edges.every(edge=>edge>=-5),
      "First layout frame keeps all Height Fit content visible in layout "+mode);
    const fits=await until(()=>c.appliedEpoch===c.epoch && c.lastPage===start &&
      contentEdges(start).every(edge=>edge>=-5),480);
    assert(fits,"Height Fit immediately fits the current page or spread in layout "+mode);
+   await assertSettled(firstFrame.position,"Height Fit retains its first-frame position in layout "+mode);
  }
  // Hold the second sheet's bounds as if its foreground detection were still running.
  const page=v.currentPageNumber, start=page%2===0?page-1:page;
@@ -115,11 +121,11 @@ async function run(){try{
    awaitingBounds=true;
    return boundsReady.then(()=>visible.call(this,target,...args));
  };
- const originalPosition=[v.currentScale,c.container.scrollLeft,c.container.scrollTop];
+ const originalPosition=viewportPosition();
  const pending=c.view.setSpreadMode(1);
  try {
    assert(await until(()=>awaitingBounds,480),"Spread change prepares the second sheet's bounds");
-   assert(await nextFrame(()=>v.spreadMode===0 && [v.currentScale,c.container.scrollLeft,c.container.scrollTop]
+   assert(await nextFrame(()=>v.spreadMode===0 && viewportPosition()
      .every((value,i)=>value===originalPosition[i])),"Original layout and position stay visible while bounds are pending");
  } finally {
    c.session.visible=visible;
@@ -136,12 +142,15 @@ async function run(){try{
    const page=v.currentPageNumber;
    c.metrics.lastHorizontalFit=null;
    if(mode===1)b.click();else c.view.setSpreadMode(mode);
+   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,position:viewportPosition()}));
+   assert(firstFrame.mode===mode,"Width Fit shows the selected layout on the first frame "+mode);
    const fits=await until(()=>{
      const fit=c.metrics.lastHorizontalFit;
      return v.spreadMode===mode && fit?.page===page && Math.min(fit.leftMargin,fit.rightMargin)>=-1;
    },480);
    details.widthSwitchFits.push({mode,page,current:v.currentPageNumber,fit:c.metrics.lastHorizontalFit});
    assert(fits,"Width Fit immediately aligns the current page in layout "+mode);
+   await assertSettled(firstFrame.position,"Width Fit retains its first-frame position in layout "+mode);
  }
  c.toggleMode('width');
  const writes=c.metrics.writes.length;

@@ -31,6 +31,7 @@ var MarginFitRuntime = (() => {
       this.userHeldPage = null;
       this.bamboo = null; // Width-only temporary horizontal consensus; never persisted.
       this.appliedEpoch = -1; this.restores = []; this.listeners = [];
+      this.spreadFitEpoch = -1;
       this.prefetchedEpoch = -1; this.refiningEpoch = null;
       this.inputFlushTimer = null;
       this.pendingSpread = null;
@@ -390,6 +391,8 @@ var MarginFitRuntime = (() => {
       try {
         await this.session.local(p, rotation, () => this.stable(token, p), async (record, afterL1 = false) => {
           if (!this.stable(token,p)) return;
+          // Cache refinements after a spread change are for the next fit.
+          if (this.spreadFitEpoch === token) return;
           if (afterL1) {
             // After the background model is ready, only a newly verified folio
             // exclusion may justify one further automatic Width Fit. This still
@@ -463,6 +466,7 @@ var MarginFitRuntime = (() => {
         if (layout) {
           this.host.clearTimeout(this.inputFlushTimer);
           this.inputFlushTimer = null;
+          this.spreadFitEpoch = token;
           this.muted = true;
           layout.commit();
         }

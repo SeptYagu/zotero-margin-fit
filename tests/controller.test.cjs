@@ -131,6 +131,24 @@ test('explicit fitting still warms missing neighbors after idle without another 
   assert.deepEqual(f.session.metrics.analyzed,[8,9,7]);
   assert.equal(f.controller.metrics.writes.length,writes);f.controller.close();
 });
+test('spread fit keeps its first position when folio recognition finishes during idle',async t=>{
+  const f=setup(24);
+  t.after(()=>f.controller.close());
+  f.enable();
+  f.viewer.spreadMode=0;
+  f.session.detect=async page=>({
+    ...f.record,raw:[20,150,400,770],fastPath:true,
+    folio:{ordinal:page,edge:'bottom',box:[20,760,27,770],body:[100,150,400,650]}
+  });
+  await f.controller.changeSpread(1,()=>{f.viewer.spreadMode=1;});
+  const scale=f.viewer.currentScale, writes=f.controller.metrics.writes.length;
+  f.advance(500);
+  await f.controller.refine();
+  assert.ok(f.session.folioPattern,'background recognition still verifies the folio');
+  assert.equal(f.controller.metrics.writes.length,writes,'background results do not move the newly fitted spread');
+  await f.controller.request('width');
+  assert.ok(f.viewer.currentScale>scale,'an explicit fit uses the verified bounds');
+});
 test('switching detection off finishes only the in-flight L1 page and resumes from cache on enable',async()=>{
   const f=setup(24);let release,started=[];
   f.session.detect=async p=>{started.push(p);if(started.length===1)await new Promise(r=>release=r);return f.record;};

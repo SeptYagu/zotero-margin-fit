@@ -1,10 +1,5 @@
 /* 0.1.4 dedicated fast-path and disk-cache end-to-end checks. */
 const checks=[],sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function jsonlCache(file) {
- const [header,...rows]=(await IOUtils.readUTF8(file)).trimEnd().split(String.fromCharCode(10))
-  .map(line=>JSON.parse(line));
- return {...header,pages:Object.fromEntries(rows.map(([p,...box])=>[p,box]))};
-}
 const assert=(ok,message)=>{if(!ok)throw Error(message);checks.push(message);};
 function startup(){
  if(!Services.prefs.getBoolPref('marginfit.integrationProfile',false))return;
@@ -25,6 +20,23 @@ async function open(name,item){
  const reader=await Zotero.Reader.open(item.id);
  await until(()=>Zotero.MarginFit?.controllers.get(reader._internalReader?._primaryView),'controller');
  return {item,reader,c:Zotero.MarginFit.controllers.get(reader._internalReader._primaryView)};
+}
+async function narrowFolioRight(c,page,record,folio) {
+ c.container.style.setProperty('width','155px','important');
+ c.container.style.setProperty('min-width','0','important');
+ await sleep(160);
+ c.cancelTimer();
+ c.mode='height';
+ await c.apply(record,page,c.epoch,true);
+ const view=c.viewer.getPageView(page-1);
+ const left=view.div.getBoundingClientRect().left-c.container.getBoundingClientRect().left;
+ return c.container.clientWidth-left-folio[2]*view.viewport.scale;
+}
+async function closeCachedReader(entry) {
+ const session=entry.c.session;
+ entry.reader.close();
+ await until(()=>![...Zotero.MarginFit.sessions.values()].includes(session),'cache session disposed');
+ await session.store.writing;
 }
 async function run(){
  let saved;
@@ -75,15 +87,34 @@ async function run(){
   assert(Math.abs(folioScale/fullScale-1)<.05, // viewport layout and scrollbars can change
     'v0.1.6 retains the numbered footer in native Height Fit: '+folioScale+' vs '+fullScale);
   numbered.c.session.folioPattern=folioModel;
-  await numbered.c.session.store.flush();
-  const numberedDisk=await jsonlCache(numbered.c.session.store.file);
-  const numberedBox=numberedDisk.pages[String(folioTarget)];
-  assert(Array.isArray(numberedBox) && numberedBox.length===4 &&
-    Math.abs(numberedBox[0]-folioExact.folio.body[0])<.01 &&
-    Math.abs(numberedBox[2]-folioExact.folio.body[2])<.01 &&
-    Math.abs(numberedBox[1]-folioExact.raw[1])<.01 &&
-    Math.abs(numberedBox[3]-folioExact.raw[3])<.01,
-    'verified pure-text folio exclusion also persists body width and full height');
+  const numberedStore=numbered.c.session.store;
+  await numberedStore.flush();
+  const numberedBox=(await numberedStore.load()).get(folioTarget);
+  const body=folioExact.folio.body, raw=folioExact.raw;
+  const widthBox=[body[0],raw[1],body[2],raw[3]];
+  assert(numberedBox?.raw.every((n,i)=>Math.abs(n-raw[i])<.01) &&
+    numberedBox.widthFitRaw?.every((n,i)=>Math.abs(n-widthBox[i])<.01),
+    'verified pure-text folio persists the full box and Width Fit override');
+  const folioBounds=folioExact.folio.box;
+  const before=await narrowFolioRight(numbered.c,folioTarget,folioExact,folioBounds);
+  await closeCachedReader(numbered);
+  const reopenedNumbered=await open('pure-folio.pdf',numbered.item);
+  await reopenedNumbered.c.session.ready;
+  const exact=reopenedNumbered.c.session.cache.get(folioTarget);
+  const after=await narrowFolioRight(reopenedNumbered.c,folioTarget,exact,folioBounds);
+  assert(before>=0 && Math.abs(after-before)<=1,'narrow Height Fit keeps the folio visible after reopen');
+  await closeCachedReader(reopenedNumbered);
+  await IOUtils.writeUTF8(numberedStore.file,JSON.stringify([folioTarget,...numberedBox.widthFitRaw])+'\n',
+    {mode:'appendOrCreate'});
+  const legacyNumbered=await open('pure-folio.pdf',numbered.item);
+  await legacyNumbered.c.session.ready;
+  const legacy=legacyNumbered.c.session.cache.get(folioTarget);
+  assert(legacy?.widthFitRaw?.every((n,i)=>n===numberedBox.widthFitRaw[i]) &&
+    legacy.raw[0]===0 && legacy.raw[2]===legacy.width,
+    'legacy row preserves Width Fit coordinates and covers full paper width for Height Fit');
+  assert(await narrowFolioRight(legacyNumbered.c,folioTarget,legacy,folioBounds)>=0,
+    'narrow Height Fit protects the folio when reopening legacy rows');
+  await closeCachedReader(legacyNumbered);
   const synthetic=await open('mixed-folio-score.pdf');
   // Without a current folio candidate, distant score pages are no longer
   // eagerly rendered; request this specific page for its independent geometry test.
@@ -106,18 +137,18 @@ async function run(){
     'true Zotero width fit enlarges staff body after excluding isolated left folio');
   mr.widthFitRaw=backup;
   await synthetic.c.session.store.flush();
-  const bodyCache=await jsonlCache(synthetic.c.session.store.file);
-  const optimized=bodyCache.pages['5'];
-  assert(Array.isArray(optimized) && optimized.length===4 &&
-    Math.abs(optimized[0]-backup[0])<.01 && Math.abs(optimized[2]-backup[2])<.01 &&
-    Math.abs(optimized[1]-mr.raw[1])<.01 && Math.abs(optimized[3]-mr.raw[3])<.01,
-    'special Width Fit saves body X plus complete page-height Y as four coordinates');
+  const optimized=(await synthetic.c.session.store.load()).get(5);
+  assert(optimized?.raw.every((n,i)=>n===mr.raw[i]) &&
+    optimized.widthFitRaw?.every((n,i)=>n===backup[i]),
+    'special Width Fit saves the full ink box alongside the narrower body box');
   synthetic.reader.close();
   await until(()=>synthetic.c.closed,'synthetic reader disposed');
   const reopenedScore=await open('mixed-folio-score.pdf');
   await reopenedScore.c.session.ready;
-  assert(reopenedScore.c.session.cache.get(5)?.raw?.[0]===optimized[0],
-    'reopened score hydrates the previously excluded far-left page number');
+  const scoreBounds=reopenedScore.c.session.cache.get(5);
+  assert(scoreBounds?.raw[0]===optimized.raw[0] &&
+    scoreBounds.widthFitRaw?.[0]===optimized.widthFitRaw[0],
+    'reopened score retains both the far-left folio and the width override');
   reopenedScore.c.viewer.currentPageNumber=5;
   await until(()=>reopenedScore.c.page()===5,'reopened score visible page');
   await sleep(500);

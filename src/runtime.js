@@ -36,7 +36,7 @@ var MarginFitRuntime = (() => {
       this.inputFlushTimer = null;
       this.pendingSpread = null;
       this.session.setEnabled(host.enabled());
-      this.metrics = { writes: [], fallback: 0 };
+      this.metrics = { writes: host.diagnostics ? [] : null, fallback: 0 };
       const width = view.zoomPageWidth, height = view.zoomPageHeight, stats = view._onChangeViewStats;
       this.restores.push(C.hook(view, "zoomPageWidth", () => {
         if (!host.enabled()) { this.mode="width"; host.setMode("width"); return width.call(view); }
@@ -608,7 +608,7 @@ var MarginFitRuntime = (() => {
           this.viewer.currentScaleValue = decision.scale;
           this.anchor = this.viewer.currentScale;
           scaled = true;
-          this.metrics.writes.push({ type: "scale", page: p, value: this.anchor, explicit, time: this.host.now() });
+          this.metrics.writes?.push({ type: "scale", page: p, value: this.anchor, explicit, time: this.host.now() });
         }
         // Layout switches and page jumps read the new geometry immediately so
         // zoom and scrolling reach the same frame.
@@ -670,7 +670,7 @@ var MarginFitRuntime = (() => {
         }
         this.lastPage = p;
         if (horizontalWritten || verticalWritten) {
-          this.metrics.writes.push({type:"position",page:p,
+          this.metrics.writes?.push({type:"position",page:p,
             x:this.container.scrollLeft,y:this.container.scrollTop,
             horizontalWritten,verticalWritten,explicit,time:this.host.now()});
         } else {
@@ -843,9 +843,10 @@ var MarginFitRuntime = (() => {
     }
   }
   class Plugin {
-    constructor({ Zotero, Services, timers, cacheModule }) {
+    constructor({ Zotero, Services, timers, cacheModule, diagnostics = false }) {
       this.Zotero = Zotero; this.Services = Services; this.timers = timers;
       this.cacheModule = cacheModule;
+      this.diagnostics = diagnostics;
       this.cacheIO = null;
       try {
         // IOUtils/PathUtils are privileged window globals on Zotero 10, not
@@ -900,7 +901,7 @@ var MarginFitRuntime = (() => {
     }
     preferredIndexerController() {
       const readers=this.Zotero.Reader._readers || [];
-      const controller=reader=>this.controllers.get(reader._internalReader?._primaryView);
+      const controller=reader=>this.controllers.get(reader?._internalReader?._primaryView);
       // Detect Margins is the indexing master switch. The Width/Height/OFF
       // fit toggle controls viewport adjustments, not background cache work.
       const eligible=c=>c && !c.closed && !c.session.paused &&
@@ -984,8 +985,8 @@ var MarginFitRuntime = (() => {
             store = new this.cacheModule.Store({io:IOUtils,path:PathUtils,timers:this.timers,
               fingerprints:app.pdfDocument.fingerprints,count:app.pdfDocument.numPages});
           }
-          // Disk entries hold only four PDF-space coordinates. Rebuild transient
-          // viewport metadata from native PDF.js page views without rasterization.
+          // Rebuild viewport metadata without rasterization. Legacy rows may have
+          // trimmed ink on either side, so Height Fit uses the full paper width.
           const restore = (p,record) => {
             try {
               const viewport=app.pdfViewer.getPageView(p-1).viewport;
@@ -994,13 +995,16 @@ var MarginFitRuntime = (() => {
               const width=viewport.width/scale,height=viewport.height/scale;
               const box=record.raw;
               if (!this.cacheModule.validBox(box,width,height)) return null;
-              return {raw:box,width,height,rotation:viewport.rotation,
+              const raw=record.legacy ? [0,box[1],width,box[3]] : box;
+              const widthFitRaw=record.legacy ? box : record.widthFitRaw;
+              return {raw,widthFitRaw,width,height,rotation:viewport.rotation,
                 viewerRotation:app.pdfViewer.pagesRotation||0,
                 quality:"reliable",version:C.VERSION};
             } catch (_) { return null; }
           };
           session = new C.Session(app.pdfDocument.numPages,
-            (p,r,token) => detect(app,view._iframeWindow,p,r,token),store,restore);
+            (p,r,token) => detect(app,view._iframeWindow,p,r,token),
+            {store,restore,diagnostics:this.diagnostics});
           this.sessions.set(key,session);
         }
         this.controllers.set(view,new Controller(view,session,this));

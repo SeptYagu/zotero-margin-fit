@@ -32,26 +32,6 @@ var MarginFitCore = (() => {
     // Only the immediately adjacent pages earn speculative work.
     return [p, p + step, p - step].filter(n => n >= 1 && n <= count);
   }
-  function parityModels(cache, pages) {
-    const models = {};
-    for (const parity of [0, 1]) {
-      let box = null;
-      for (const p of pages.filter(n => n % 2 === parity)) {
-        const r = cache.get(p);
-        const normalized = r?.quality === "reliable"
-          ? [r.raw[0] / r.width, r.raw[1] / r.height, r.raw[2] / r.width, r.raw[3] / r.height]
-          : [0, 0, 1, 1];
-        box = union(box, normalized);
-      }
-      models[parity] = box || [0, 0, 1, 1];
-    }
-    return models;
-  }
-  function prediction(models, p, width, height, rotation) {
-    const b = models[p % 2];
-    return { raw: [b[0] * width, b[1] * height, b[2] * width, b[3] * height], width, height,
-      rotation, quality: "prediction", version: VERSION };
-  }
   function multiply(a, b) {
     return [a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1], a[0]*b[2]+a[2]*b[3],
       a[1]*b[2]+a[3]*b[3], a[0]*b[4]+a[2]*b[5]+a[4], a[1]*b[4]+a[3]*b[5]+a[5]];
@@ -255,31 +235,8 @@ var MarginFitCore = (() => {
     }
     return glyphs > 0;
   }
-  function inkBox(image) {
-    const { width, height, data } = image;
-    // Dirty/dark borders are ambiguous; never interpret them as removable white margins.
-    const color = (x, y) => {
-      const i = (y * width + x) * 4;
-      return Math.min(data[i], data[i+1], data[i+2]);
-    };
-    const corners = [[0,0], [width-1,0], [0,height-1], [width-1,height-1]];
-    if (corners.some(([x,y]) => color(x,y) < 240)) return { box: null, quality: "fallback", reason: "background" };
-    let left = width, top = height, right = -1, bottom = -1, count = 0;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const i = (y*width + x)*4;
-      // Preserve isolated page numbers/thin strokes; no aggressive noise removal.
-      if (data[i+3] > 32 && Math.min(data[i], data[i+1], data[i+2]) < 235) {
-        left = Math.min(left,x); right = Math.max(right,x);
-        top = Math.min(top,y); bottom = Math.max(bottom,y); count++;
-      }
-    }
-    if (right < 0) return { box: null, quality: "fallback", reason: "blank" };
-    if (count / (width*height) > 0.6) return { box: null, quality: "fallback", reason: "dense-background" };
-    // One raster pixel protects antialiasing at the low-resolution boundary.
-    return { box: [Math.max(0,left-1), Math.max(0,top-1), Math.min(width,right+2), Math.min(height,bottom+2)], quality: "reliable" };
-  }
-  // v0.1.6 S1: deterministic, diagonally staggered sampling. This estimates
-  // bounds only; unlike inkBox(), a non-hit cannot prove pixels are absent.
+  // Deterministic, diagonally staggered sampling estimates the ink bounds.
+  // A non-hit cannot prove pixels are absent.
   function sparseInkBox(image, stride = 4, phasePeriod = 16) {
     const {width, height, data} = image;
     if (!Number.isSafeInteger(stride) || stride < 2 || stride > 8 ||
@@ -476,7 +433,7 @@ var MarginFitCore = (() => {
     };
   }
   class Session {
-    constructor(count, detect, store = null, restore = null) {
+    constructor(count, detect, { store = null, restore = null, diagnostics = false } = {}) {
       this.count = count;
       this.detect = detect;
       this.cache = new Map();
@@ -488,18 +445,16 @@ var MarginFitCore = (() => {
           if (hydrated) this.cache.set(p,hydrated);
         }
       }).catch(()=>{}) : Promise.resolve();
-      this.models = null;
       this.folioPattern = null;
-      this.l1Promise = null;
       this.tail = Promise.resolve();
       this.closed = false;
       this.paused = false;
       this.activeUntil = 0;
-      this.visitedPages = new Set();
-      this.speculative = new Map();
+      this.visitedPages = diagnostics ? new Set() : null;
+      this.speculative = diagnostics ? new Map() : null;
       this.folioValidationPromise = null;
       this.folioAttempts = new Set();
-      this.metrics = { analyzed: [], cacheHits: 0, active: 0, peakConcurrent: 0,
+      this.metrics = { analyzed: diagnostics ? [] : null, cacheHits: 0, active: 0, peakConcurrent: 0,
         distinctVisits: 0, prefetchedRenders: 0, prefetchHits: 0,
         folioSkipped: 0, folioValidationRenders: 0, folioEarlyStops: 0 };
     }
@@ -510,7 +465,7 @@ var MarginFitCore = (() => {
     }
     setEnabled(enabled) { this.paused = !enabled; }
     visit(p, rotation) {
-      if (this.visitedPages.has(p)) return;
+      if (!this.visitedPages || this.visitedPages.has(p)) return;
       this.visitedPages.add(p);
       this.metrics.distinctVisits++;
       if (this.speculative.get(p) === rotation) this.metrics.prefetchHits++;
@@ -518,13 +473,22 @@ var MarginFitCore = (() => {
     }
     noteActivity(time = Date.now()) { this.activeUntil = Math.max(this.activeUntil, time + IDLE_MS); }
     allowExplicitRequest() { this.activeUntil = 0; }
-    async waitForQuiet() {
+    async waitForQuiet(valid) {
       while (!this.closed && !this.paused) {
         const remaining = this.activeUntil - Date.now();
         if (remaining <= 0) return true;
+        if (!valid()) return false;
         await new Promise(resolve => setTimeout(resolve, Math.min(remaining, 100)));
       }
       return false;
+    }
+    async idleJob(job, valid) {
+      // Sleeping here leaves the existing detector queue available to visible pages.
+      if (!await this.waitForQuiet(valid)) return null;
+      return this.serial(() => {
+        if (this.closed || this.paused || this.activeUntil > Date.now() || !valid()) return null;
+        return job();
+      });
     }
     async read(p, rotation, token = null) {
       await this.ready;
@@ -540,45 +504,11 @@ var MarginFitCore = (() => {
         const value = await this.detect(p, rotation, token);
         if (value && !token?.cancelled && !this.closed) {
           this.cache.set(p, value);
-          this.metrics.analyzed.push(p);
-          if (value?.reason !== "render-failed" && value?.reason !== "invalid-input") {
-            if (this.store?.schedulePage)
-              this.store.schedulePage(p, this.folioPattern ? fitPageRecord(value,this.folioPattern,p) : value);
-            else this.store?.schedule(this.cache);
-          }
+          this.metrics.analyzed?.push(p);
+          this.store?.schedulePage(p, this.folioPattern ? fitPageRecord(value,this.folioPattern,p) : value);
         }
         return value;
       } finally { this.metrics.active--; }
-    }
-    l1() {
-      if (this.closed || this.paused) return Promise.resolve(null);
-      if (!this.l1Promise) this.l1Promise = (async () => {
-        await this.ready;
-        const started = Date.now();
-        const pages = samples(this.count);
-        // L1 is background work. Queue each sample individually, so an explicit
-        // Fit or newly visible page can run after at most one in-flight render.
-        for (const p of pages) {
-          const completed = await this.serial(async () => {
-            if (!await this.waitForQuiet() || this.closed || this.paused) return false;
-            return !!await this.read(p);
-          });
-          if (!completed) return null;
-        }
-        if (!this.closed && !this.paused) {
-          this.models = parityModels(this.cache, pages);
-          this.folioPattern = folioPattern(pages, this.cache);
-          const rotations = new Set(pages.map(p => this.cache.get(p)?.viewerRotation ?? 0));
-          this.modelRotation = rotations.size === 1 ? [...rotations][0] : null;
-          this.metrics.l1ElapsedMs = Date.now() - started;
-        }
-        return this.closed || this.paused ? null : this.models;
-      })().then(models => {
-        // Keep completed samples when paused; a later ON resumes the incomplete model.
-        if (!models) this.l1Promise = null;
-        return models;
-      }, error => { this.l1Promise = null; throw error; });
-      return this.l1Promise;
     }
     // Runtime only needs book-wide samples to verify a *current* pure-text
     // folio candidate. No useful candidate means zero distant-page renders.
@@ -604,24 +534,21 @@ var MarginFitCore = (() => {
         const checked = [];
         for (const n of pages) {
           if (this.closed || this.paused || !valid()) return null;
-          const outcome = await this.serial(async () => {
-            if (!await this.waitForQuiet() || this.closed || this.paused || !valid()) return false;
+          const outcome = await this.idleJob(async () => {
             const cached = this.cache.has(n);
             const value = await this.read(n);
             if (value && !cached) this.metrics.folioValidationRenders++;
             return !!value;
-          });
+          }, valid);
           if (!outcome || this.closed || this.paused || !valid()) return null;
           checked.push(n);
           const pattern = folioPattern(checked, this.cache);
           if (pattern && fitPageRecord(current, pattern, p).folioExcluded) {
             this.folioPattern = pattern;
-            // The durable cache stores body X + complete-content Y in only four
-            // coordinates. Persist the newly verified width exception, not just
-            // the earlier full-ink snapshot saved before folio validation.
-            if (this.store?.schedulePage) for (const n of checked) {
-              const record=this.cache.get(n);
-              if (record) this.store.schedulePage(n,fitPageRecord(record,pattern,n));
+            // Persist the new Width Fit exception alongside the full ink box.
+            if (this.store) for (const n of checked) {
+              const fitting=fitPageRecord(this.cache.get(n),pattern,n);
+              if (fitting?.folioExcluded) this.store.schedulePage(n,fitting);
             }
             if (checked.length < pages.length) this.metrics.folioEarlyStops++;
             this.folioAttempts.add(key);
@@ -650,25 +577,20 @@ var MarginFitCore = (() => {
     async local(p, rotation, valid, onCurrent, direction = 1) {
       if (this.closed || this.paused || !valid()) return;
       // Render the current page before any representative or neighbor pages.
-      await this.serial(async () => {
-        if (!await this.waitForQuiet() || !valid()) return;
-        const value = await this.read(p, rotation);
-        if (value && !this.closed && !this.paused && valid()) await onCurrent(value);
-      });
+      const currentRecord = await this.idleJob(() => this.read(p, rotation), valid);
+      if (currentRecord && !this.closed && !this.paused && valid()) await onCurrent(currentRecord);
       // Warm only the two immediate neighbors, in the user's reading direction
-      // first. This happens before distant L1 samples so the next page is ready.
+      // first. This happens before distant folio samples so the next page is ready.
       for (const n of neighbors(p, this.count, direction).slice(1)) {
         if (this.closed || this.paused || !valid()) break;
-        await this.serial(async () => {
-          if (!await this.waitForQuiet() || !valid()) return;
-          const cached = this.cache.get(n);
-          const alreadyCached = cached && cached.rotation === rotation;
+        await this.idleJob(async () => {
+          const alreadyCached = this.speculative && this.cache.get(n)?.rotation === rotation;
           const value = await this.read(n, rotation);
-          if (value && !alreadyCached && !this.visitedPages.has(n)) {
+          if (this.speculative && value && !alreadyCached && !this.visitedPages.has(n)) {
             this.speculative.set(n, rotation);
             this.metrics.prefetchedRenders++;
           }
-        });
+        }, valid);
       }
       if (this.closed || this.paused || !valid()) return;
       const pattern = await this.validateFolio(p, valid);
@@ -680,8 +602,8 @@ var MarginFitCore = (() => {
     }
     close() {
       this.closed = true; this.backgroundToken?.cancel?.();
-      this.store?.close(this.cache); this.cache.clear();
-      this.speculative.clear(); this.visitedPages.clear(); this.folioAttempts.clear();
+      this.store?.close(); this.cache.clear();
+      this.speculative?.clear(); this.visitedPages?.clear(); this.folioAttempts.clear();
     }
   }
   // One cooperative worker for the active PDF reader, never for PDF.js display
@@ -775,8 +697,8 @@ var MarginFitCore = (() => {
     close() { this.closed=true;this.stop(); }
   }
   return { VERSION, SAFETY, HEIGHT_SAFETY, IDLE_MS, DEAD_ZONE, MAX_SCALE, clamp, union, safeBox, samples, neighbors,
-    parityModels, prediction, multiply, textBox, textNeedsInkCalibration, sparseEdgeSupport, reconcileTextInk, textAndFolio, folioPattern, fitPageRecord,
-    isTextOnlyOps, inkBox, sparseInkBox, sparseBodyWidth, scaleDecision, spreadScaleDecision, primaryPage,
+    multiply, textBox, textNeedsInkCalibration, sparseEdgeSupport, reconcileTextInk, textAndFolio, folioPattern, fitPageRecord,
+    isTextOnlyOps, sparseInkBox, sparseBodyWidth, scaleDecision, spreadScaleDecision, primaryPage,
     spreadStart, spreadStep, hook, Session, IdleIndexer };
 })();
 if (typeof module !== "undefined") module.exports = MarginFitCore;

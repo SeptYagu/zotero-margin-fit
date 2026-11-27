@@ -2,6 +2,7 @@
 // Deterministic in-process scan-only comparison; not an end-to-end Zotero CPU claim.
 const {performance}=require("node:perf_hooks");
 const C=require("../src/core.js");
+const {inkBox}=require("./ink-reference.cjs");
 const W=600,H=800;
 function scene(type) {
  const d=new Uint8ClampedArray(W*H*4).fill(255);
@@ -26,8 +27,8 @@ function benchmark(f,im) {
 }
 for(const name of ["text","score","blank","dense"]){
  const im=scene(name);
- const full=C.inkBox(im),s=C.sparseInkBox(im);
- const oldMs=benchmark(C.inkBox,im),sparseMs=benchmark(C.sparseInkBox,im);
+ const full=inkBox(im),s=C.sparseInkBox(im);
+ const oldMs=benchmark(inkBox,im),sparseMs=benchmark(C.sparseInkBox,im);
  console.log(JSON.stringify({scene:name,iterations:cycles,fullMs:oldMs,
   sparseMs,speedup:+(oldMs/sparseMs).toFixed(2),
   visited:s.visited??0,visitedFraction:s.visited?+(s.visited/(W*H)).toFixed(3):0,

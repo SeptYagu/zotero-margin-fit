@@ -7,7 +7,8 @@ function startup(data) {
   Services.scriptloader.loadSubScript(data.rootURI + "src/persistent-cache.js",scope);
   Services.scriptloader.loadSubScript(data.rootURI + "src/runtime.js",scope);
   const timers = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
-  marginfit = new scope.MarginFitRuntime.Plugin({ Zotero,Services,timers,cacheModule:scope.MarginFitPersistentCache });
+  const diagnostics = Services.prefs.getBoolPref("marginfit.integrationProfile", false);
+  marginfit = new scope.MarginFitRuntime.Plugin({ Zotero,Services,timers,diagnostics,cacheModule:scope.MarginFitPersistentCache });
   // Diagnostics used by the disposable-profile regression runner; removed on shutdown.
   Zotero.MarginFit = marginfit;
   marginfit.start();

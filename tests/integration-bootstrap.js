@@ -329,7 +329,7 @@ async function runTests() {
     check(analyzedBeforeOFF<4,'OFF-during-adaptive-prefetch starts with little background work');
     pausedDoc.querySelector('[data-marginfit="detect"]').click();
     await paused.c.session.tail;
-    check(!paused.c.session.models && paused.c.session.metrics.analyzed.length<=analyzedBeforeOFF+activeBeforeOFF,
+    check(paused.c.session.metrics.analyzed.length<=analyzedBeforeOFF+activeBeforeOFF,
       'Switch OFF lets only an in-flight detection finish');
     check(paused.c.metrics.writes.length===writesBeforeOFF,'Switch OFF prevents late fit writes after deactivation');
     pausedDoc.querySelector('[data-marginfit="detect"]').click();
@@ -354,7 +354,7 @@ async function runTests() {
     await finish({passed:false,error:String(error),stack:error.stack,
       diagnostics:[...(Zotero.MarginFit?.controllers.values()||[])].map(c=>({
         epoch:c.epoch,lastInput:c.lastInput,now:Date.now(),page:c.lastPage,manual:c.manual,dragging:c.dragging,
-        closed:c.closed,metrics:c.metrics,models:c.session.models,cache:[...c.session.cache.entries()]
+        closed:c.closed,metrics:c.metrics,cache:[...c.session.cache.entries()]
       })),
       logs:Services.console.getMessageArray().map(m=>m.message).filter(m=>/marginfit|TypeError|ReferenceError/i.test(m)).slice(-20)});
   }

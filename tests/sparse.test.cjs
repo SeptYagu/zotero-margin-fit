@@ -1,6 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const C=require("../src/core.js");
+const {inkBox}=require("./ink-reference.cjs");
 function image(w=600,h=800){
   const d=new Uint8ClampedArray(w*h*4);d.fill(255);
   const plot=(x,y,r=0)=>{
@@ -14,7 +15,7 @@ function image(w=600,h=800){
 }
 test("sparse diagonal rows visit about a quarter, report estimated not verified",()=>{
   const im=image();im.rect(120,110,330,500);
-  const s=C.sparseInkBox(im),full=C.inkBox(im);
+  const s=C.sparseInkBox(im),full=inkBox(im);
   assert.equal(s.quality,"estimated");assert.ok(s.visited/(600*800)>.245&&s.visited/(600*800)<.255);
   assert.ok(s.box.every((n,i)=>Math.abs(n-full.box[i])<=4));
   assert.equal(s.inkByRow.length,800);

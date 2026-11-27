@@ -1,4 +1,4 @@
-/* Append-only, profile-local PDF boundaries; each page stores four coordinates. */
+/* Append-only, profile-local PDF boundaries. */
 "use strict";
 var MarginFitPersistentCache = (() => {
   // Cache compatibility is independent of plugin releases.
@@ -9,16 +9,6 @@ var MarginFitPersistentCache = (() => {
     return Array.isArray(b) && b.length === 4 && b.every(finite) &&
       b[0] >= 0 && b[1] >= 0 && b[2] > b[0] && b[3] > b[1] &&
       b[2] <= w + .01 && b[3] <= h + .01;
-  }
-  function fitBox(record) {
-    const raw = Array.isArray(record) ? record : record?.raw;
-    if (!validBox(raw, record?.width, record?.height)) return raw;
-    const body = record?.widthFitRaw;
-    // Preserve the far-away folio Width Fit exception, but never lose Y ink.
-    return validBox(body,record.width,record.height) &&
-      body[0] >= raw[0] && body[2] <= raw[2] &&
-      Math.abs(body[1]-raw[1]) < .01 && Math.abs(body[3]-raw[3]) < .01
-      ? [body[0],raw[1],body[2],raw[3]] : raw;
   }
   function cacheKey(fingerprints, count) {
     if (!Number.isSafeInteger(count) || count < 1 || count > 100000 ||
@@ -48,13 +38,21 @@ var MarginFitPersistentCache = (() => {
             header.numPages!==this.count) {this.readOnly=true;return new Map();}
         const result=new Map();
         // A line without a terminating newline may have been interrupted: ignore it.
-        const last=content.endsWith("\n") ? lines.length-1 : lines.length-1;
-        for(let i=1;i<last;i++) {
+        for(let i=1;i<lines.length-1;i++) {
           try {
             const row=JSON.parse(lines[i].trim());
-            if (Array.isArray(row) && row.length===5 && Number.isSafeInteger(row[0]) &&
-                row[0]>=1 && row[0]<=this.count && validBox(row.slice(1)))
-              result.set(row[0],{raw:row.slice(1),quality:"reliable"});
+            if (!Array.isArray(row) || (row.length!==5 && row.length!==6) ||
+                !Number.isSafeInteger(row[0]) || row[0]<1 || row[0]>this.count) continue;
+            const raw=row.slice(1,5);
+            if (!validBox(raw)) continue;
+            const record={raw,quality:"reliable"};
+            if (row.length===5) record.legacy=true;
+            else if (Array.isArray(row[5]) && row[5].length===2) {
+              const [left,right]=row[5];
+              if (finite(left) && finite(right) && left>=raw[0] && right<=raw[2] && left<right)
+                record.widthFitRaw=[left,raw[1],right,raw[3]];
+            }
+            result.set(row[0],record);
           } catch (_) { /* invalid/interrupted line, subsequent complete lines remain valid */ }
         }
         this.separator=content.endsWith("\n") ? "" : "\n";
@@ -72,15 +70,20 @@ var MarginFitPersistentCache = (() => {
       },FLUSH_MS);
     }
     schedulePage(p,r) {
-      const box=fitBox(r);
+      const raw=Array.isArray(r) ? r : r?.raw;
       if (this.readOnly || !this.file || !Number.isSafeInteger(p) ||
-          p<1 || p>this.count || !validBox(box) ||
+          p<1 || p>this.count || !validBox(raw,r?.width,r?.height) ||
           r?.reason==="render-failed" || r?.reason==="invalid-input") return;
-      this.dirty.set(p,[...box]);
+      const body=r?.widthFitRaw;
+      const edges=validBox(body,r?.width,r?.height) && body[0]>=raw[0] && body[2]<=raw[2] &&
+        (body[0]!==raw[0] || body[2]!==raw[2]) &&
+        Math.abs(body[1]-raw[1])<.01 && Math.abs(body[3]-raw[3])<.01
+        ? [body[0],body[2]] : null;
+      // A sixth field identifies full bounds even when Width Fit needs no override.
+      this.dirty.set(p,[...raw,edges]);
       if(this.dirty.size>=BATCH_PAGES) this.flush().catch(()=>{});
       else this.armTimer();
     }
-    schedule(cache) { if(cache) for(const [p,r] of cache) this.schedulePage(p,r); }
     async flush() {
       if(this.timer){this.timers.clearTimeout(this.timer);this.timer=null;}
       if(this.readOnly || !this.file || !this.dirty.size) return this.writing;
@@ -114,6 +117,6 @@ var MarginFitPersistentCache = (() => {
     }
     close(){return this.flush().catch(()=>{});}
   }
-  return {ALGORITHM_VERSION,BATCH_PAGES,FLUSH_MS,validBox,fitBox,cacheKey,Store};
+  return {ALGORITHM_VERSION,BATCH_PAGES,FLUSH_MS,validBox,cacheKey,Store};
 })();
 if(typeof module!=="undefined")module.exports=MarginFitPersistentCache;

@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../src/core.js');
+const diagnosticSession=(count,detect)=>new C.Session(count,detect,{diagnostics:true});
 const record = (raw=[20,40,120,180],rotation=0) => ({raw,width:200,height:220,rotation,quality:'reliable',version:1});
 test('L1 samples exactly three adjacent odd/even pairs and deduplicates short documents',()=>{
   assert.deepEqual(C.samples(24),[5,6,11,12,17,18]);
@@ -12,12 +13,6 @@ test('L2 prefetches only immediate adjacent pages, reading direction first',()=>
   assert.deepEqual(C.neighbors(8,24,-1),[8,7,9]);
   assert.deepEqual(C.neighbors(1,2),[1,2]);
   assert.deepEqual(C.neighbors(24,24),[24,23]);
-});
-test('L1 conservative parity unions retain alternating asymmetric binding margins',()=>{
-  const cache=new Map([[1,record([20,40,120,180])],[2,record([80,30,180,200])],[3,record([25,45,125,185])]]);
-  const models=C.parityModels(cache,[1,2,3]);
-  assert.deepEqual(C.prediction(models,5,200,220,0).raw,[20,40,125,185]);
-  C.prediction(models,6,200,220,0).raw.forEach((n,i)=>assert.ok(Math.abs(n-[80,30,180,200][i])<1e-8));
 });
 test('fixed safety is applied once to a copy and clamped at physical page edges',()=>{
   const raw=[3,40,198,180];
@@ -56,33 +51,24 @@ test('text bounding includes footnotes and page numbers with rotated glyphs',()=
   const rotated=C.textBox(content,{transform:[0,1,1,0,0,0],scale:1,width:220,height:200});
   assert.deepEqual(rotated,[9,30,108,135]);
 });
-test('raster detector keeps a single thin page-number pixel and fails safe on dark/blank pages',()=>{
-  const data=new Uint8ClampedArray(10*10*4).fill(255);
-  const i=(8*10+7)*4; data[i]=data[i+1]=data[i+2]=10;
-  assert.deepEqual(C.inkBox({data,width:10,height:10}).box,[6,7,9,10]);
-  data[0]=0;
-  assert.equal(C.inkBox({data,width:10,height:10}).reason,'background');
-  data.fill(255);
-  assert.equal(C.inkBox({data,width:10,height:10}).reason,'blank');
-});
-test('visible page precedes lazy L1 and serial detection reuses the cached result',async()=>{
+test('visible page precedes local prefetch and detection reuses the cached result',async()=>{
   const analyzed=[]; let active=0,peak=0;
-  const session=new C.Session(24,async p=>{
+  const session=diagnosticSession(24,async p=>{
     active++; peak=Math.max(peak,active); analyzed.push(p);
     await new Promise(r=>setTimeout(r,1)); active--; return record();
   });
   const visible=session.visible(8,0);
-  const background=session.l1();
+  const background=session.local(8,0,()=>true,()=>{});
   await Promise.all([visible,background]);
-  await session.local(8,0,()=>true,()=>{});
   assert.equal(peak,1);
-  assert.deepEqual(analyzed,[8,5,6,11,12,17,18,9,7]);
-  assert.equal(session.cache.size,9);
+  assert.deepEqual(analyzed,[8,9,7]);
+  assert.equal(session.cache.size,3);
   await session.local(8,0,()=>true,()=>{});
-  assert.equal(analyzed.length,9);
+  assert.equal(analyzed.length,3);
+  session.close();
 });
 test('two-page prefetch tracks useful visits and never renders distant pages',async()=>{
-  const session=new C.Session(24,async()=>record());
+  const session=diagnosticSession(24,async()=>record());
   session.visit(8,0);
   await session.local(8,0,()=>true,()=>{},-1);
   assert.deepEqual(session.metrics.analyzed.slice(0,3),[8,7,9]);
@@ -96,16 +82,16 @@ test('two-page prefetch tracks useful visits and never renders distant pages',as
   assert.equal(session.metrics.peakConcurrent,1);
   session.close();
 });
-test('foreground Fit overtakes remaining L1 pages without parallel rendering',async()=>{
+test('foreground Fit overtakes pending neighbors without parallel rendering',async()=>{
   let release,signal;
   const entered=new Promise(r=>signal=r);
   const analyzed=[];
-  const session=new C.Session(24,async p=>{
+  const session=diagnosticSession(24,async p=>{
     analyzed.push(p);
     if(p===5 && !release) await new Promise(r=>{release=r;signal();});
     return record();
   });
-  const background=session.l1();
+  const background=session.local(5,0,()=>true,()=>{});
   await entered;
   const foreground=session.visible(8,0);
   release();
@@ -115,8 +101,27 @@ test('foreground Fit overtakes remaining L1 pages without parallel rendering',as
   assert.equal(session.metrics.peakConcurrent,1);
   session.close();
 });
+test('waiting idle work releases the detector queue to an uncached visible page',async()=>{
+  const session=diagnosticSession(24,async()=>record());
+  let entered,release,valid=true;
+  const waiting=new Promise(resolve=>{entered=resolve;});
+  const held=new Promise(resolve=>{release=resolve;});
+  session.waitForQuiet=()=>{entered();return held;};
+  const local=session.local(8,0,()=>valid,()=>{});
+  await waiting;
+  valid=false;
+  const visible=session.visible(12,0);
+  try {
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(session.metrics.analyzed,[12]);
+  } finally {
+    release(false);
+    await Promise.all([local,visible]);
+    session.close();
+  }
+});
 test('folio model can refine the visible width once after lazy representative samples',async()=>{
-  const session=new C.Session(24,async p=>({
+  const session=diagnosticSession(24,async p=>({
     ...record([16,30,185,205]),fastPath:true,
     folio:{ordinal:p+50,edge:'bottom',box:[5,205,12,215],body:[35,30,155,190]}
   }));
@@ -128,18 +133,17 @@ test('folio model can refine the visible width once after lazy representative sa
   session.close();
 });
 test('graphic pages skip all distant sampling and repeated visits remain cached',async()=>{
-  const session=new C.Session(24,async()=>record());
+  const session=diagnosticSession(24,async()=>record());
   await session.local(8,0,()=>true,()=>{});
   assert.deepEqual(session.metrics.analyzed,[8,9,7]);
   assert.equal(session.metrics.folioSkipped,1);
-  assert.equal(session.models,null);
   await session.local(8,0,()=>true,()=>{});
   assert.deepEqual(session.metrics.analyzed,[8,9,7]);
   assert.equal(session.metrics.folioValidationRenders,0);
   session.close();
 });
 test('constant footer numbers never trigger a false book-wide folio pattern',async()=>{
-  const session=new C.Session(24,async p=>({
+  const session=diagnosticSession(24,async p=>({
     ...record(),fastPath:true,
     folio:{ordinal:2026,edge:'bottom',box:[5,205,12,215],body:[35,30,155,190]}
   }));
@@ -153,7 +157,7 @@ test('constant footer numbers never trigger a false book-wide folio pattern',asy
 });
 test('interrupted folio verification defers remaining distant scans and can resume',async()=>{
   let valid=true;
-  const session=new C.Session(24,async p=>{
+  const session=diagnosticSession(24,async p=>{
     if(p===5)valid=false;
     return {...record(),fastPath:true,
       folio:{ordinal:p+50,edge:'bottom',box:[5,205,12,215],body:[35,30,155,190]}};
@@ -170,19 +174,20 @@ test('interrupted folio verification defers remaining distant scans and can resu
   session.close();
 });
 test('stale queue work is dropped while the in-flight result can be safely cached',async()=>{
-  const session=new C.Session(24,async()=>record());
-  await session.l1();
+  const session=diagnosticSession(24,async()=>record());
   let valid=true,callback=0;
   session.detect=async()=>{valid=false;return record();};
   await session.local(8,0,()=>valid,()=>callback++);
   assert.equal(callback,0); assert.equal(session.cache.has(8),true); assert.equal(session.cache.has(9),false);
+  session.close();
 });
 test('rotation invalidates exact-page cache without applying padding twice',async()=>{
-  const session=new C.Session(1,async(p,r)=>record(undefined,r||0));
-  await session.l1();
+  const session=diagnosticSession(1,async(p,r)=>record(undefined,r||0));
+  await session.visible(1,0);
   await session.serial(()=>session.read(1,90));
   assert.equal(session.cache.get(1).rotation,90);
   assert.deepEqual(session.metrics.analyzed,[1,1]);
+  session.close();
 });
 test('reversible hooks restore inherited methods and own descriptors exactly',()=>{
   const fn=()=>3,proto={fn},obj=Object.create(proto);
@@ -197,37 +202,37 @@ test('restoration does not overwrite another extension installed after ours',()=
   const obj={fn:()=>1};const undo=C.hook(obj,'fn',()=>2);const later=()=>3;obj.fn=later;undo();assert.equal(obj.fn,later);
 });
 
-test('L1 waits for scrolling activity before starting the next PDF render',async()=>{
+test('neighbor prefetch waits for scrolling activity to settle',async()=>{
   const analyzed=[];
   let firstStarted,release;
   const started=new Promise(r=>firstStarted=r);
   const block=new Promise(r=>release=r);
-  const session=new C.Session(24,async p=>{
+  const session=diagnosticSession(24,async p=>{
     analyzed.push(p);
     if(analyzed.length===1){firstStarted();await block;}
     return record();
   });
-  const work=session.l1();
+  const work=session.local(8,0,()=>true,()=>{});
   await started;
   session.noteActivity();
   release();
   await new Promise(r=>setTimeout(r,110));
-  assert.deepEqual(analyzed,[5]);
+  assert.deepEqual(analyzed,[8]);
   await work;
-  assert.deepEqual(analyzed,[5,6,11,12,17,18]);
+  assert.deepEqual(analyzed,[8,9,7]);
   session.close();
 });
 
-test('explicit Fit unblocks L1 idle cooldown without changing sample order',async()=>{
+test('explicit Fit releases the idle cooldown without changing neighbor order',async()=>{
   const started=Date.now(), analyzed=[];
-  const session=new C.Session(24,async p=>{analyzed.push(p);return record();});
+  const session=diagnosticSession(24,async p=>{analyzed.push(p);return record();});
   session.noteActivity();
-  const pending=session.l1();
+  const pending=session.local(8,0,()=>true,()=>{});
   await new Promise(r=>setTimeout(r,20));
   session.allowExplicitRequest();
   await pending;
   assert.ok(Date.now()-started<400,'explicit user action must not wait for full scroll cooldown');
-  assert.deepEqual(analyzed,[5,6,11,12,17,18]);
+  assert.deepEqual(analyzed,[8,9,7]);
   session.close();
 });
 

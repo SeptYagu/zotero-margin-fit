@@ -1,5 +1,5 @@
 const {performance}=require('node:perf_hooks');
-const C=require('../src/core.js');
+const {inkBox}=require('./ink-reference.cjs');
 function fast(image){
  const {width:w,height:h,data:d}=image;
  const corners=[0,(w-1)*4,((h-1)*w)*4,(h*w-1)*4];
@@ -34,11 +34,11 @@ function create(name){
 }
 for(const name of patterns){
  const data=create(name);
- const aa=C.inkBox(data),bb=fast(data);
+ const aa=inkBox(data),bb=fast(data);
  if(JSON.stringify(aa)!==JSON.stringify(bb))throw Error(name+': mismatched '+JSON.stringify({aa,bb}));
- for(let j=0;j<15;j++){C.inkBox(data);fast(data)}
+ for(let j=0;j<15;j++){inkBox(data);fast(data)}
  const samples=30;
  function run(f){const a=performance.now();for(let j=0;j<samples;j++)f(data);return +(performance.now()-a).toFixed(1)}
- const old=run(C.inkBox),nw=run(fast);
+ const old=run(inkBox),nw=run(fast);
  console.log(JSON.stringify({pattern:name,iterations:samples,originalMs:old,candidateMs:nw,speedup: +(old/nw).toFixed(2),identical:true}));
 }

@@ -22,13 +22,13 @@ function env(count=12){
  return {disk,io,calls,fault,path,timers,make:(keys=fps,version=1,n=count)=>
   new P.Store({io,path,timers,fingerprints:keys,count:n,version})};
 }
-test('writes document header then minimal four-coordinate lines, reopens',async()=>{
+test('writes a document header and marks the full four-coordinate box',async()=>{
  const e=env(),w=e.make();w.schedulePage(2,rec());w.schedulePage(1,rec(90));
  await w.flush();assert.ok(w.file.endsWith('.jsonl'));
  const lines=e.disk.get(w.file).trimEnd().split('\n');
  assert.deepEqual(JSON.parse(lines[0]),{algorithmVersion:1,key:w.key,numPages:12});
- assert.deepEqual(JSON.parse(lines[1]),[2,20,40,180,240]);
- assert.deepEqual(JSON.parse(lines[2]),[1,20,40,180,240]);
+ assert.deepEqual(JSON.parse(lines[1]),[2,20,40,180,240,null]);
+ assert.deepEqual(JSON.parse(lines[2]),[1,20,40,180,240,null]);
  assert.equal((await e.make().load()).size,2);
  assert.deepEqual(e.calls.writes.map(x=>x.mode),['create']);
 });
@@ -40,17 +40,35 @@ test('append does not reread or rewrite existing entries every batch',async()=>{
  assert.deepEqual(e.calls.writes.map(x=>x.mode),['create','appendOrCreate']);
  assert.equal((await e.make().load()).size,2);
 });
-test('far-out folio keeps original width and full height after reopening',async()=>{
+test('far-out folio keeps full ink and the Width Fit override after reopening',async()=>{
  const e=env(),a=e.make();a.schedulePage(7,{...rec(),raw:[5,20,195,270],
   widthFitRaw:[60,20,180,270]});await a.flush();
- assert.deepEqual((await e.make().load()).get(7).raw,[60,20,180,270]);
+ const saved=(await e.make().load()).get(7);
+ assert.deepEqual(saved.raw,[5,20,195,270]);
+ assert.deepEqual(saved.widthFitRaw,[60,20,180,270]);
 });
 test('invalid or height-changing body exceptions cannot change persistence',async()=>{
  const e=env(),a=e.make(),base={...rec(),raw:[10,20,190,270]};
  for(const [p,b] of [[1,[60,30,170,260]],[2,[5,20,170,270]],[3,[60,20,170,270]]])
   a.schedulePage(p,{...base,widthFitRaw:b});
- await a.flush();assert.deepEqual([...((await e.make().load()).values())].map(r=>r.raw),
-  [[10,20,190,270],[10,20,190,270],[60,20,170,270]]);
+ await a.flush();
+ const saved=await e.make().load();
+ assert.deepEqual([...saved.values()].map(r=>r.raw),
+ [[10,20,190,270],[10,20,190,270],[10,20,190,270]]);
+ assert.equal(saved.get(1).widthFitRaw,undefined);
+ assert.equal(saved.get(2).widthFitRaw,undefined);
+ assert.deepEqual(saved.get(3).widthFitRaw,[60,20,170,270]);
+});
+test('legacy rows remain readable alongside newer full boxes',async()=>{
+ const e=env(),a=e.make();
+ e.disk.set(a.file,JSON.stringify(a.header())+'\n[1,60,20,180,270]\n[2,60,20,180,270]\n');
+ const legacy=await a.load();
+ assert.deepEqual(legacy.get(1),{raw:[60,20,180,270],legacy:true,quality:'reliable'});
+ a.schedulePage(2,{...rec(),raw:[5,20,195,270],widthFitRaw:[60,20,180,270]});
+ await a.flush();
+ const mixed=await e.make().load();
+ assert.deepEqual(mixed.get(1),legacy.get(1));
+ assert.deepEqual(mixed.get(2),{raw:[5,20,195,270],widthFitRaw:[60,20,180,270],quality:'reliable'});
 });
 test('incompatible version does not overwrite newer file',async()=>{
  const e=env(),a=e.make();a.schedulePage(1,rec());await a.flush();
@@ -112,6 +130,8 @@ test('more than 3000 pages without eviction',async()=>{
 });
 test('cache restore skips existing page detector after reopening',async()=>{
  const e=env(),a=e.make();a.schedulePage(3,rec());await a.flush();let called=0;
- const b=e.make(),s=new C.Session(12,async()=>{called++;return rec();},b,(p,r)=>({...rec(),raw:r.raw}));
+ const b=e.make(),s=new C.Session(12,async()=>{called++;return rec();},{
+  store:b,restore:(p,r)=>({...rec(),raw:r.raw})
+ });
  await s.visible(3,0);assert.equal(called,0);s.close();
 });

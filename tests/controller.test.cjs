@@ -1,8 +1,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.MarginFitCore=require('../src/core.js');
-const {Controller}=require('../src/runtime.js');
-function setup(count=1) {
+const {Controller,Plugin}=require('../src/runtime.js');
+function setup(count=1,diagnostics=true) {
   const listeners=new Map();
   const emitter={addEventListener(type,fn){listeners.set(type,fn);},removeEventListener(type){listeners.delete(type);}};
   const container={...emitter,clientWidth:640,clientHeight:800,scrollWidth:2000,scrollHeight:3000,scrollLeft:0,scrollTop:0,
@@ -28,16 +28,40 @@ function setup(count=1) {
   let time=1000,enabled=false;
   const errors=[];
   let savedMode="width";
-  const host={mode:()=>savedMode,setMode(value){savedMode=value;},
+  const host={diagnostics,mode:()=>savedMode,setMode(value){savedMode=value;},
     enabled:()=>enabled,now:()=>time,
     setTimeout:(fn,ms)=>setTimeout(fn,ms),clearTimeout:clearTimeout,status(){},error:e=>errors.push(e)};
   const record={raw:[100,150,400,650],width:600,height:800,rotation:0,quality:'reliable'};
-  const session=new global.MarginFitCore.Session(count,async()=>record);
+  const session=new global.MarginFitCore.Session(count,async()=>record,{diagnostics});
   const controller=new Controller(view,session,host);
   return {controller,host,viewer,bus,session,record,view,nativeWidth,nativeHeight,stats,errors,
     emitDom:(type,event)=>listeners.get(type)?.(event),
     enable(value=true){enabled=value;session.setEnabled(value);},advance(ms){time+=ms;},getStats:()=>lastStats};
 }
+test('idle discovery tolerates an empty or unfocused reader list',()=>{
+  const Zotero={Reader:{_readers:[]},getMainWindows:()=>[]};
+  const Services={prefs:{getBoolPref:()=>true}};
+  const plugin=new Plugin({Zotero,Services,timers:{}});
+  plugin.active=true;
+  assert.doesNotThrow(()=>plugin.discover());
+  const view={};
+  Zotero.Reader._readers.push({_internalReader:{_primaryView:view}});
+  const controller={session:{count:2,cache:new Map()}};
+  plugin.controllers.set(view,controller);
+  assert.equal(plugin.preferredIndexerController(),controller);
+});
+test('ordinary reading fits and caches bounds with trace recording disabled',async t=>{
+  const f=setup(1,false);
+  t.after(()=>f.controller.close());
+  f.enable();
+  await f.controller.request('width');
+  assert.equal(f.controller.metrics.writes,null);
+  assert.equal(f.session.metrics.analyzed,null);
+  assert.equal(f.session.visitedPages,null);
+  assert.ok(f.session.cache.has(1));
+  assert.ok(f.viewer.currentScale>1);
+  assert.ok(f.viewer.container.scrollLeft>0);
+});
 test('original native width/height pass through when disabled; stats and methods restore',()=>{
   const f=setup();f.view.zoomPageWidth();assert.equal(f.viewer.native,'width');
   f.view.zoomPageHeight();assert.equal(f.viewer.native,'height');
@@ -125,7 +149,6 @@ test('a viewport center in the inter-page gap defers automatic fitting without s
 test('explicit fitting still warms missing neighbors after idle without another view adjustment',async()=>{
   const f=setup(24);f.enable();f.viewer.currentPageNumber=8;
   f.viewer._getVisiblePages=()=>({views:[{id:8,view:f.viewer.getPageView(7)}]});
-  await f.session.l1();f.session.metrics.analyzed.length=0;
   await f.controller.request('width');const writes=f.controller.metrics.writes.length;
   f.advance(500);await f.controller.refine();
   assert.deepEqual(f.session.metrics.analyzed,[8,9,7]);
@@ -149,15 +172,15 @@ test('spread fit keeps its first position when folio recognition finishes during
   await f.controller.request('width');
   assert.ok(f.viewer.currentScale>scale,'an explicit fit uses the verified bounds');
 });
-test('switching detection off finishes only the in-flight L1 page and resumes from cache on enable',async()=>{
+test('switching detection off finishes only the in-flight page and resumes nearby prefetch on enable',async()=>{
   const f=setup(24);let release,started=[];
   f.session.detect=async p=>{started.push(p);if(started.length===1)await new Promise(r=>release=r);return f.record;};
   f.enable();const pending=f.controller.begin();
   await new Promise(r=>setTimeout(r,0));f.enable(false);f.controller.toggle();release();await pending;
-  assert.deepEqual(started,[1]);assert.equal(f.session.models,null);
+  assert.deepEqual(started,[1]);
   assert.equal(f.session.cache.has(1),true);
-  f.enable();f.session.setEnabled(true);await f.session.l1();
-  assert.deepEqual(started,[1,5,6,11,12,17,18]);f.controller.close();
+  f.enable();await f.session.local(1,0,()=>true,()=>{});
+  assert.deepEqual(started,[1,2]);f.controller.close();
 });
 
 test('actual page turns prioritize prefetch in the reading direction',async()=>{

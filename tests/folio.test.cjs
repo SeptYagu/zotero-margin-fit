@@ -50,7 +50,7 @@ test('unproven pattern and mixed graphic pages always retain full content bounds
  const mixed={...original,fastPath:false};
  assert.strictEqual(C.fitPageRecord(mixed,pattern,8),mixed);
 });
-test('four-coordinate disk cache strips transient folio analysis but preserves ink boundaries',async()=>{
+test('disk cache preserves ink boundaries and leaves out transient folio analysis',async()=>{
  const disk=new Map();
  const io={exists:async key=>disk.has(key),
   readUTF8:async key=>disk.get(key),
@@ -61,13 +61,13 @@ test('four-coordinate disk cache strips transient folio analysis but preserves i
  const timers={setTimeout,clearTimeout};
  const make=()=>new P.Store({io,path,timers,count:24,
   fingerprints:['1234567890abcdef']});
- const s=make(),source=record(7);s.schedule(new Map([[7,source]]));await s.flush();
+ const s=make(),source=record(7);s.schedulePage(7,source);await s.flush();
  const rec=(await make().load()).get(7);
  assert.deepEqual(rec.raw,source.raw);
  assert.equal(rec.folio,undefined);
  assert.equal(rec.fastPath,undefined);
  const saved=disk.get(s.file);
- assert.deepEqual(JSON.parse(saved.trimEnd().split(String.fromCharCode(10))[1]),[7,...source.raw]);
+ assert.deepEqual(JSON.parse(saved.trimEnd().split(String.fromCharCode(10))[1]),[7,...source.raw,null]);
  disk.set(s.file,saved+'[7,-1,2,3,4]'+String.fromCharCode(10));
  assert.deepEqual((await make().load()).get(7).raw,source.raw);
 });

@@ -40,7 +40,9 @@ async function run(){
   await c.session.store.flush();
   const data=await jsonlCache(storeFile);
   assert(data.algorithmVersion===1,'independent algorithmVersion 1 persisted');
-  assert(Object.values(data.pages).every(b=>Array.isArray(b)&&b.length===4),'persisted page records contain only four coords');
+  assert(Object.values(data.pages).every(b=>b.length===5 && b.slice(0,4).every(Number.isFinite) &&
+    (b[4]===null || (Array.isArray(b[4]) && b[4].length===2 && b[4].every(Number.isFinite)))),
+    'persisted background records contain full bounds and an optional Width Fit override');
   const currentPage=startPage;
   // A cached page change should not cancel indexing.
   c.viewer.currentPageNumber=9;

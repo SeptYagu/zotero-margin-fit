@@ -14,7 +14,7 @@ Native PDF.js multi-page vertical scroll is retained. Free wheel/touchpad/up/dow
 
 ## Cached geometry
 
-Append-only, line-based JSONL store with version header and last-write-wins page records, each containing only the four boundaries. Key uses PDF.js fingerprint(s) and page count; supports out-of-order writes and partial trailing records. No migration from abandoned old snapshot JSON. Persistent output is never a PDF edit and contains no document text.
+Append-only JSONL stores the full bounds and adds a horizontal override when Width Fit excludes marginal ink. The last complete row for each page wins. Earlier four-coordinate rows remain readable. Width Fit uses their stored coordinates, and Height Fit uses their vertical bounds and the full paper width. Cache keys use PDF.js fingerprints and page count. Stored records contain geometry only.
 
 ## Background indexing
 

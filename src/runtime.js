@@ -445,6 +445,8 @@ var MarginFitRuntime = (() => {
     async request(mode) {
       this.mode = mode; this.host.setMode(mode);
       if (this.host.enabled()) this.ensureContinuous();
+      // Let the explicit fit take precedence over background sampling.
+      this.session.allowExplicitRequest?.();
       return this.fitPage(this.page());
     }
     async fitPage(p, layout = null) {
@@ -455,9 +457,6 @@ var MarginFitRuntime = (() => {
       this.anchor = this.viewer.currentScale;
       const token = this.epoch;
       const valid = () => !this.closed && this.host.enabled() && token === this.epoch;
-      // Explicit Fit has foreground priority, never waiting for the distant
-      // L1 sample sequence or the background idle cooldown.
-      this.session.allowExplicitRequest?.();
       try {
         const rotation = this.viewer.getPageView(p-1).viewport.rotation;
         this.session.visit(p, rotation);
@@ -616,7 +615,6 @@ var MarginFitRuntime = (() => {
         if (scaled && !navigation && !layoutChange)
           await new Promise(resolve => this.host.setTimeout(resolve, 0));
         if (!valid()) return;
-        if (!valid()) return;
         const page = this.viewer.getPageView(p-1);
         const r = page.div.getBoundingClientRect();
         const scale = this.viewer.currentScale*unitScale;
@@ -624,7 +622,7 @@ var MarginFitRuntime = (() => {
         const left = this.container.scrollLeft + r.left-root.left;
         const top = this.container.scrollTop + r.top-root.top;
         // Both axes use the same current content envelope, not the left sheet.
-        const fittedContent=content ? this.spreadContent(p,record) : null;
+        const fittedContent=content && scaled ? this.spreadContent(p,record) : content;
         const x=fittedContent
           ? this.container.scrollLeft+(fittedContent.left+fittedContent.right)/2-root.left-this.container.clientWidth/2
           : left+(box[0]+box[2])*scale/2-this.container.clientWidth/2;
@@ -1121,8 +1119,8 @@ var MarginFitRuntime = (() => {
       if(!viewer)return;
       // PDF.js SpreadMode: NONE=0, ODD=1, EVEN=2.
       const spread=((controller?.pendingSpread?.spread ?? viewer.spreadMode)+1)%3;
-      if (typeof view.setSpreadMode === "function") view.setSpreadMode(spread);
-      else viewer.spreadMode=spread;
+      if (controller && typeof view.setSpreadMode === "function") return view.setSpreadMode(spread);
+      viewer.spreadMode=spread;
       this.updateButtons();
     }
     clickMode(reader,mode) {

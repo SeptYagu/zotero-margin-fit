@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.20 - 2026-11-27
+
+- Fit the current page or spread before displaying a new single-, odd-, or even-spread layout. Keep the first fitted position when background margin recognition finishes.
+- Let uncached visible pages reach the detector while background work waits for idle time. Keep background reader discovery working when Zotero has no focused PDF.
+- Save full content bounds separately from the horizontal override used by Fit Width. Reuse older cache rows with a conservative paper-width fallback in Fit Height.
+- Remove unused prediction code and enable per-event diagnostics only in test profiles.
+
 ## 0.1.19 - 2026-10-16
 
 - Stabilize automatic Fit Width's horizontal position across consecutive compatible PDF pages using a shared safe-position interval, rather than re-centering each page.

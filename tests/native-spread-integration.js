@@ -13,8 +13,9 @@ async function run(){try{
  assert(await until(()=>Zotero.MarginFit?.controllers.get(reader._internalReader?._primaryView)),"Plugin controller attached to native Zotero reader");
  const plugin=Zotero.MarginFit,c=plugin.controllers.get(reader._internalReader._primaryView),v=c.viewer;
  const doc=reader._iframeWindow.document;
- assert(await until(()=>!!doc.querySelector('.marginfit-toolbar [data-marginfit="spread"]')),"New native spread button visible next to fit controls");
- const b=doc.querySelector('.marginfit-toolbar [data-marginfit="spread"]');
+ const spreadButton=()=>doc.querySelector('.marginfit-toolbar [data-marginfit="spread"]');
+ assert(await until(()=>!!spreadButton()),"New native spread button visible next to fit controls");
+ let b=spreadButton();
  const bar=doc.querySelector('.marginfit-toolbar');
  assert(bar.querySelectorAll('button').length===4,"Toolbar contains Width, Height, Detect and Spread controls");
  assert(b.previousElementSibling?.dataset.marginfit==="detect" && bar.lastElementChild===b,
@@ -24,19 +25,26 @@ async function run(){try{
  let initial=v.spreadMode;
  details.states=[];
  function save(mark){
+   b=spreadButton();
    const sheet=part=>{const node=b.querySelector('[data-sheet="'+part+'"]');
      return {shown:node?.getAttribute("display")!=="none",fill:node?.getAttribute("fill")};};
    const state={mark,spread:v.spreadMode,icon:{single:sheet("single"),left:sheet("left"),right:sheet("right")},
      title:b.title,pressed:b.getAttribute('aria-pressed'),
      spreadGroups:[...v.viewer.querySelectorAll('.spread')].slice(0,3).map(node=>[...node.querySelectorAll('.page')].map(n=>Number(n.dataset.pageNumber)))};
    details.states.push(state);return state;}
+ async function switchSpread(mode,mark){
+   spreadButton().click();
+   assert(await until(()=>v.spreadMode===mode && spreadButton()?.dataset.spreadMode===String(mode),4000),
+     "The current toolbar follows native layout "+mode);
+   save(mark);
+ }
  v.spreadMode=0;await sleep(180);plugin.updateButtons();save('single');
  assert(b.textContent==="" && b.dataset.spreadMode==="0" &&
    details.states.at(-1).icon.single.shown &&
    details.states.at(-1).icon.single.fill==="none" &&
    !details.states.at(-1).icon.left.shown && !details.states.at(-1).icon.right.shown,
    "Single-page mode shows one hollow sheet, no digits");
- b.click();await sleep(230);save('odd');
+ await switchSpread(1,'odd');
  assert(v.spreadMode===1 && b.dataset.spreadMode==="1" &&
    details.states.at(-1).icon.left.fill==="currentColor" &&
    details.states.at(-1).icon.right.fill==="none" &&
@@ -44,7 +52,7 @@ async function run(){try{
    !details.states.at(-1).icon.single.shown,
    "Odd Spreads icon uses filled left sheet and hollow right sheet");
  assert(details.states.at(-1).spreadGroups[0].join(',')==='1,2',"Odd spreads physically render 1-2 together");
- b.click();await sleep(230);save('even');
+ await switchSpread(2,'even');
  assert(v.spreadMode===2 && b.dataset.spreadMode==="2" &&
    details.states.at(-1).icon.left.fill==="none" &&
    details.states.at(-1).icon.right.fill==="currentColor" &&
@@ -52,13 +60,13 @@ async function run(){try{
    "Even Spreads icon uses hollow left sheet and filled right sheet");
  assert(details.states.at(-1).spreadGroups[0].join(',')==='1' &&
  details.states.at(-1).spreadGroups[1].join(',')==='2,3',"Even spreads physically render cover alone then 2-3");
- b.click();await sleep(230);save('single-again');
+ await switchSpread(0,'single-again');
  assert(v.spreadMode===0 && b.dataset.spreadMode==='0' &&
    details.states.at(-1).icon.single.shown && details.states.at(-1).icon.single.fill==="none",
    "Third click restores single hollow sheet");
  v.spreadMode=2;
- assert(await until(()=>b.dataset.spreadMode==='2' &&
-   b.querySelector('[data-sheet="right"]')?.getAttribute("fill")==="currentColor"),
+ assert(await until(()=>spreadButton()?.dataset.spreadMode==='2' &&
+   spreadButton()?.querySelector('[data-sheet="right"]')?.getAttribute("fill")==="currentColor"),
    "Native menu changes update the matching paper silhouette through PDF.js event bus");
  // Height mode and Detect enabled: native spread group navigation should never
  // reduce the viewer to single-page PAGE layout.
@@ -75,7 +83,7 @@ async function run(){try{
  assert(c.page()===4,"Second page of Even Spread still identifies the entire 4-5 group");
  // User changes Zotero's native spread setting while Height Fit is active.
  v.spreadMode=1;await sleep(200);
- assert(b.dataset.spreadMode==='1',"Button reflects external Odd Spreads selection");
+ assert(spreadButton()?.dataset.spreadMode==='1',"Button reflects external Odd Spreads selection");
  await c.snapToContent(5,3);await sleep(200);
  assert(c.lastPage===5 && v.spreadMode===1,"Height Fit navigates native Odd Spread 3-4 to 5-6");
  // A layout change must fit the page already on screen, without another Fit click or page turn.
@@ -101,7 +109,7 @@ async function run(){try{
    const start=mode===1?page-(page%2===0?1:0):mode===2&&page>1?page-(page%2):page;
    const scaleBefore=v.currentScale;
    if(mode===2)reader.spreadMode=mode;
-   else b.click();
+   else spreadButton().click();
    const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start),position:viewportPosition()}));
    details.switchFits.push({mode,page,start,scaleBefore,scaleAfter:v.currentScale,firstFrame});
    assert(firstFrame.mode===mode && firstFrame.edges.every(edge=>edge>=-5),
@@ -141,7 +149,7 @@ async function run(){try{
  for(const mode of [1,0]){
    const page=v.currentPageNumber;
    c.metrics.lastHorizontalFit=null;
-   if(mode===1)b.click();else c.view.setSpreadMode(mode);
+   if(mode===1)spreadButton().click();else c.view.setSpreadMode(mode);
    const firstFrame=await nextFrame(()=>({mode:v.spreadMode,position:viewportPosition()}));
    assert(firstFrame.mode===mode,"Width Fit shows the selected layout on the first frame "+mode);
    const fits=await until(()=>{
@@ -160,7 +168,7 @@ async function run(){try{
  // Detect disabled: still update the native button without detection coupling.
  Services.prefs.setBoolPref('extensions.marginfit.enabled',false);await sleep(170);
  assert(!plugin.enabled(),"Detect switched OFF without losing native spread mode");
- b.click();await sleep(160);
+ await switchSpread(0,'detection-off');
  assert(v.spreadMode===0 && b.dataset.spreadMode==='0',"Spread selector works with detection OFF");
  v.spreadMode=2;await sleep(160);
  await c.snapToPage(6,4);await sleep(220);

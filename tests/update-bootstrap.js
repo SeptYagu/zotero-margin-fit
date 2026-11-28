@@ -2,8 +2,9 @@
 const checks = [];
 const ID = 'marginfit@septyagu.local';
 const FEED = 'https://raw.githubusercontent.com/SeptYagu/zotero-margin-fit/main/updates.json';
-const OLD_URL = 'https://github.com/SeptYagu/zotero-margin-fit/releases/download/v0.1.1/zotero-margin-fit-0.1.1.xpi';
-const OLD_HASH = 'sha256:92c95bbdecc610220059a6a820b800f71478fe83185137b69ffde383437cb5bb';
+const OLD_VERSION = '0.1.19';
+const OLD_URL = `https://github.com/SeptYagu/zotero-margin-fit/releases/download/v${OLD_VERSION}/zotero-margin-fit-${OLD_VERSION}.xpi`;
+const OLD_HASH = 'sha256:5b81e5ace594d24a49272fbf00324318ad876ef30baa5562e7a25ea35b89a390';
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 function startup() {
   if (!Services.prefs.getBoolPref('marginfit.integrationProfile',false)) return;
@@ -30,7 +31,7 @@ async function run() {
     const oldInstall=await AddonManager.getInstallForURL(OLD_URL,{hash:OLD_HASH});
     await oldInstall.install();
     let addon=await AddonManager.getAddonByID(ID);
-    check(addon?.isActive && addon.version==='0.1.1','Published 0.1.1 installs with its SHA-256 hash');
+    check(addon?.isActive && addon.version===OLD_VERSION,'Published '+OLD_VERSION+' installs with its SHA-256 hash');
     Services.prefs.setBoolPref('extensions.marginfit.enabled',false);
     Services.prefs.setStringPref('extensions.marginfit.mode','height');
     const update=await new Promise((resolve,reject)=>{
@@ -61,7 +62,7 @@ async function run() {
       Services.prefs.getStringPref('extensions.marginfit.mode')==='height','Native update preserves detection and direction preferences');
     const item=await Zotero.Attachments.importFromFile({file:PathUtils.join(Services.prefs.getStringPref('marginfit.integrationFixtures'),'clean-scan.pdf')});
     const reader=await Zotero.Reader.open(item.id);
-    await until(()=>reader._iframeWindow?.document.querySelectorAll('[data-marginfit]').length===2);
+    await until(()=>reader._iframeWindow?.document.querySelectorAll('.marginfit-toolbar [data-marginfit]').length===4);
     const doc=reader._iframeWindow.document;
     check(doc.querySelector('[data-marginfit="height"]').title==='Fit Height / 适合高度',
       'Updated runtime attaches the English-first height button');
@@ -69,6 +70,6 @@ async function run() {
     check(toggle.title==='Detect Margins: Off / 识别边界：关闭' && toggle.getAttribute('aria-pressed')==='false',
       'Updated runtime preserves OFF state and displays English before Chinese');
     await addon.uninstall();
-    await finish({passed:true,fromVersion:'0.1.1',toVersion:expected,backgroundAutoUpdate:true,feed:FEED,download:expectedURL});
+    await finish({passed:true,fromVersion:OLD_VERSION,toVersion:expected,backgroundAutoUpdate:true,feed:FEED,download:expectedURL});
   } catch (error) { await finish({passed:false,error:String(error),stack:error.stack}); }
 }

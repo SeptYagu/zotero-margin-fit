@@ -3,12 +3,12 @@
     "marginfit@septyagu.local": {
       "updates": [
         {
-          "version": "0.1.20",
-          "update_link": "https://github.com/SeptYagu/zotero-margin-fit/releases/download/v0.1.20/zotero-margin-fit-0.1.20.xpi",
-          "update_hash": "sha256:621ad1562934bebbc2a1254a50eb3128a3346b71c95f94ca677ede801726de6c",
+          "version": "0.1.21",
+          "update_link": "https://github.com/SeptYagu/zotero-margin-fit/releases/download/v0.1.21/zotero-margin-fit-0.1.21.xpi",
+          "update_hash": "sha256:837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1",
           "applications": {
             "zotero": {
-              "strict_min_version": "10.0.5",
+              "strict_min_version": "9.0",
               "strict_max_version": "10.0.*"
             }
           }

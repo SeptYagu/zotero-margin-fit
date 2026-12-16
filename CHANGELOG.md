@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21 - 2026-12-16
+
+- Lower the minimum supported Zotero version to 9.0; keep the 10.0.x upper bound. PDF fitting and reader code are unchanged.
+
 ## 0.1.20 - 2026-11-27
 
 - Fit the current page or spread before displaying a new single-, odd-, or even-spread layout. Keep the first fitted position when background margin recognition finishes.

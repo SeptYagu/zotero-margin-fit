@@ -1,8 +1,9 @@
-# MarginFit v0.1.20
+# MarginFit v0.1.21
 
-- **Smoother layout switches.** The current page or spread is fitted when the new layout appears. Background results are available for the next fit and leave the displayed spread in place.
-- **Faster fitting on uncached pages.** The visible page can enter the detector queue while background work waits for scrolling to settle. Background indexing also handles windows with no focused PDF.
-- **Consistent fitting after reopening.** The cache keeps the full content bounds for Fit Height and an optional horizontal override for Fit Width. Older cached pages remain usable. Fit Height uses the full paper width on older cache entries to keep folios visible, which may give a smaller zoom in narrow panes.
-- **Less work during normal reading.** Removed unused prediction code and moved per-event tracing to opt-in diagnostics.
+This release supports Zotero 9.0–10.0.x. It lowers the installation minimum to 9.0 without changing PDF fitting, navigation, or layout code.
 
-**Compatibility** Zotero 10.0.5–10.0.x. This release was tested in isolated profiles on Windows with Zotero 10.0.8.
+本版支持 Zotero 9.0–10.0.x；最低安装版本改为 9.0，PDF 适配、翻页和布局代码未改动。
+
+On Linux, Zotero 9.0, 9.0.1, 9.0.2, 9.0.3, 9.0.4 and 9.0.6 each passed 80 reader/core and 44 native spread checks in isolated profiles using synthetic PDFs. Zotero 9.0.5 was a Windows-only release; it passed the same 124 checks in [Windows CI](https://github.com/SeptYagu/zotero-theme-toggle/actions/runs/49687966506). See [the verification record](tests/zotero9-verification.json). Cross-platform and future version compatibility are not implied.
+
+SHA-256: `837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1`.

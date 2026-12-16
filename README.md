@@ -69,7 +69,7 @@ Existing installations can receive approved releases through Zotero's plugin upd
 
 ## Compatibility and limitations
 
-- **Zotero:** 10.0.5–10.0.x. Tested primarily with Zotero 10.0.6 on Windows; macOS and Linux are not yet fully verified.
+- **Zotero:** 9.0–10.0.x. The 9.0.x compatibility release was tested on Linux (and on Windows for the Windows-only 9.0.5); previous 10.0.x verification used Windows. Not every Zotero version and operating system combination has been tested.
 - **PDF quality:** Scanned pages, unusual dark edges or irregular layouts may require conservative boundary detection.
 - **Two-page height fitting:** Both detected content areas are fitted together. Unusual scans or unreliable boundaries can still require the conservative full-page fallback.
 - **Privacy and originals:** No OCR, network analysis, PDF rewriting or annotation-coordinate changes.
@@ -104,7 +104,7 @@ MarginFit caches detected page boundaries locally to speed up future reading. Af
 
 从 [最新版本下载页面](https://github.com/SeptYagu/zotero-margin-fit/releases/latest) 下载 **.xpi** 安装包，在 Zotero 的 **Tools（工具）→ Plugins（插件）→ 从文件安装插件** 中安装，打开 PDF 即可使用。
 
-支持 **Zotero 10.0.5–10.0.x**，主要在 Windows 上测试。扫描杂线、背景色和不规则页面可能影响识别；双页适合高度时以两页正文的完整边界共同缩放，识别不可靠时保守回退。
+支持 **Zotero 9.0–10.0.x**。9.0.x 在 Linux 实测，其中仅发布 Windows 版的 9.0.5 在 Windows 上测得；先前的 10.0.x 验证使用 Windows；未逐一测试所有版本和操作系统组合。扫描杂线、背景色和不规则页面可能影响识别；双页适合高度时以两页正文的完整边界共同缩放，识别不可靠时保守回退。
 
 ## Development
 

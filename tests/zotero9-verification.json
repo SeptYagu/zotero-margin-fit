@@ -1,0 +1,103 @@
+{
+  "version": "0.1.21",
+  "sha256": "837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1",
+  "unit": 118,
+  "linux": [
+    {
+      "version": "9.0",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "de357d6dc63e090d886e1598a1490868201cf07e243f1c55a64f77631f89599a"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    },
+    {
+      "version": "9.0.1",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "c8ccac9becfe2dd8caf67326cbf777848d12f1d7c3e71a28a8dc45e99dfbf19e"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    },
+    {
+      "version": "9.0.2",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "0cfa1e9cb4ef0389a1989db39875f3d467cafca7262455123a224359f1c87ebe"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    },
+    {
+      "version": "9.0.3",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "ce39280b8854fc5957c2f28a328a23673b35d888b13dfb85f0d87ccbdf7f1820"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    },
+    {
+      "version": "9.0.4",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "221bbd5d163ea74c397f027839861a08698d8cacbb3ae063d06c08fe86b9e08b"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    },
+    {
+      "version": "9.0.6",
+      "platform": "Linux x86_64",
+      "core": {
+        "passed": 80,
+        "reportSha256": "0f03da154b30cb075e5d6012de748bc977f7cc1ddded3168874e697cdbfb0578"
+      },
+      "spread": {
+        "passed": 44,
+        "reportSha256": "ea65d61b96e32e7616924954876bb5ed443a0dc7f5cd126b57f3e665aa64405c"
+      }
+    }
+  ],
+  "windows": {
+    "version": "9.0.5",
+    "platform": "Windows x64",
+    "core": {
+      "passed": 80,
+      "reportSha256": "f73b73192a2fc3e4a140dfa8a62e477b3582192cd2c7b6dbbfb88228c393135a",
+      "job": "https://github.com/SeptYagu/zotero-theme-toggle/actions/runs/49687966506/job/153054048085"
+    },
+    "spread": {
+      "passed": 44,
+      "reportSha256": "d8f44513dd47e0715139c58737fba87e7e11573d7ebcb86b56c148b57b7d5b17",
+      "job": "https://github.com/SeptYagu/zotero-theme-toggle/actions/runs/49687966506/job/153054047511"
+    }
+  },
+  "observations": [
+    {
+      "version": "9.0.6",
+      "phase": "initial parallel core run",
+      "passed": false,
+      "error": "Error: Timeout: first visible-page automatic fitting",
+      "reportSha256": "03c42c925ff6cd7ab0b674ee7dc40afd7a6f11fa1efaf60499daa9bbd875ca42",
+      "followUp": "Sequential rerun in a new isolated profile with a private temporary directory passed unchanged."
+    }
+  ]
+}

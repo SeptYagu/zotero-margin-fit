@@ -1,5 +1,7 @@
 # MarginFit
 
+[![Zotero Plugins Atlas grade for MarginFit](https://zoteroplugins.org/badge/zotero-margin-fit.svg)](https://zoteroplugins.org/p/zotero-margin-fit)
+
 **Read the PDF content, not the margins.**
 
 MarginFit is a plugin for the Zotero 10 PDF reader. It detects excessive or uneven page margins, fits the actual content to your window, makes page-by-page reading easier, and brings Zotero's native single-page / two-page switch into the reader toolbar.

@@ -1,0 +1,45 @@
+name: Publish verified MarginFit compatibility release
+on:
+  push:
+    branches: ['dot-publish-v0.1.21']
+permissions:
+  contents: write
+concurrency:
+  group: dot-release-module-0.1.21
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'SeptYagu/zotero-margin-fit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact tested bytes and release source
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET='ac1c97ed9d592856a118abb87b2b6c30f7f8e4d0'
+          TAG='v0.1.21'
+          FILE='dist/zotero-margin-fit-0.1.21.xpi'
+          test "$(git rev-parse HEAD^)" = "$TARGET"
+          test "$(git show "$TARGET:manifest.json" | jq -r .version)" = '0.1.21'
+          test "$(git show "$TARGET:manifest.json" | jq -r '.applications.zotero.strict_min_version')" = "9.0"
+          printf '%s  %s\n' '837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1' "$FILE" | sha256sum -c -
+          unzip -p "$FILE" manifest.json | cmp - <(git show "$TARGET:manifest.json")
+          test -s RELEASE_NOTES.md
+          FOUND=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f 1)
+          if [[ -z "$FOUND" ]]; then
+            git tag --no-sign "$TAG" "$TARGET"
+            git push origin "refs/tags/$TAG"
+          else
+            test "$FOUND" = "$TARGET"
+          fi
+      - name: Publish immutable tested XPI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create 'v0.1.21' 'dist/zotero-margin-fit-0.1.21.xpi' --verify-tag --latest --title 'MarginFit v0.1.21' --notes-file RELEASE_NOTES.md

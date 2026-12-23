@@ -253,7 +253,11 @@ var MarginFitRuntime = (() => {
     refitClippedHeight() {
       const f=this.heightViewportFit;
       if (!f || this.closed || this.mode!=="height" || !this.host.enabled() ||
-          this.dragging || this.manual || this.userHeldPage!=null || this.pendingSpread ||
+          this.dragging || this.manual || this.userHeldPage!=null ||
+          // A pending spread remains tracked during the 50ms scroll-echo
+          // window. If its spread is already visibly committed, an actual
+          // native resize must not be dropped during that window.
+          (this.pendingSpread && this.pendingSpread.spread!==f.spread) ||
           this.viewer.currentScale!==f.zoom || (this.viewer.spreadMode||0)!==f.spread ||
           C.spreadStart(this.viewer.currentPageNumber,f.spread)!==f.page ||
           this.lastPage!==f.page) return false;

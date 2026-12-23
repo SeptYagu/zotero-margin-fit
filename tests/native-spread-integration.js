@@ -164,14 +164,31 @@ async function run(){try{
  const el=c.container, prior=el.getAttribute('style');
  const fromBox=el.getBoundingClientRect(),origH=el.clientHeight,scaleBefore=v.currentScale;
  const pageBefore=c.lastPage;
+ // The plugin's observer was registered when the reader opened. Measure the
+ // first paint opportunity *after* Gecko delivers the actual resized geometry,
+ // not a 100ms polling timer (e.g., 0 and 100, then no sample if a CPU stall
+ // crosses 200). Keep an outer timeout to catch a missing resize notification.
+ let observer;
+ const delivered=new Promise(resolve=>{
+   observer=new c.win.ResizeObserver(()=>{
+     if(el.clientHeight>origH-25)return;
+     observer.disconnect();
+     const at=c.win.performance.now();
+     c.win.requestAnimationFrame(()=>resolve({page:c.page(),scale:v.currentScale,
+       height:el.clientHeight,edges:contentEdges(pageBefore),fit:c.heightViewportFit,
+       held:c.userHeldPage,scrollTop:el.scrollTop,at,delay:c.win.performance.now()-at}));
+   });
+   observer.observe(el);
+ });
  el.style.setProperty('max-height',Math.max(1,fromBox.height-34)+'px','important');
  try{
-   if(!await until(()=>el.clientHeight<=origH-25,1000))throw Error('Native viewport did not shrink');
-   assert(await until(()=>c.page()===pageBefore && v.currentScale<scaleBefore &&
-     contentEdges(pageBefore).every(e=>e>=-5),200),
-     "An actual 34px height shrink keeps the same page and restores all ink without the 500ms idle delay");
+   const observed=await Promise.race([delivered,sleep(3000).then(()=>null)]);
+   assert(observed && observed.page===pageBefore && observed.scale<scaleBefore &&
+     observed.edges.every(e=>e>=-5),
+     'An actual 34px height shrink restores all ink by the first paint after resize delivery: '+
+     JSON.stringify(observed));
    const corrected=viewportPosition();await assertSettled(corrected,"One resize refit remains settled at fixed viewport size");
- }finally{if(prior===null)el.removeAttribute('style');else el.setAttribute('style',prior);}
+ }finally{observer.disconnect();if(prior===null)el.removeAttribute('style');else el.setAttribute('style',prior);}
  await sleep(150);
  // Hold the second sheet's bounds as if its foreground detection were still running.
  const page=v.currentPageNumber, start=page%2===0?page-1:page;

@@ -17,54 +17,59 @@ async function run(){let measurements={};try{
  const plugin=Zotero.MarginFit,doc=reader._iframeWindow.document,win=reader._iframeWindow;
  const zoom=doc.getElementById('zoomAuto'),plus=doc.getElementById('zoomIn');
  await until(()=>doc.querySelector('.marginfit-toolbar')?.isConnected&&zoom,'toolbar');
- const bar=doc.querySelector('.marginfit-toolbar'),width=bar.querySelector('[data-marginfit="width"]'),height=bar.querySelector('[data-marginfit="height"]'),detect=bar.querySelector('[data-marginfit="detect"]');
+ // A real user clicks the *current* visible toolbar. Zotero can replace it
+ // when restoring a reader, even between a successful first click and the next.
+ // Never dispatch a second click or read ARIA on a detached saved element.
+ const bar=()=>doc.querySelector('.marginfit-toolbar');
+ const button=name=>bar().querySelector('[data-marginfit="'+name+'"]');
+ const width=()=>button('width'),height=()=>button('height'),detect=()=>button('detect');
  const nativeParent=zoom.parentNode;
- ok(bar.parentNode===nativeParent,'buttons share native zoom container');
- ok(bar.previousElementSibling===zoom,'buttons follow Reset Zoom');
+ ok(bar().parentNode===nativeParent,'buttons share native zoom container');
+ ok(bar().previousElementSibling===zoom,'buttons follow Reset Zoom');
  const color=n=>win.getComputedStyle(n).color;
- measurements.colors={native:color(plus),height:color(height),detect:color(detect)};
- ok(color(plus)===color(width)&&color(width)===color(height)&&color(height)===color(detect),'same foreground as native zoom');
- ok(height.getAttribute('aria-pressed')==='false','height initially unselected');
- ok(width.getAttribute('aria-pressed')==='true','Fit Width initially selected');
- ok(win.getComputedStyle(width).boxShadow!=='none','Fit Width selected has a visible ring');
+ measurements.colors={native:color(plus),height:color(height()),detect:color(detect())};
+ ok(color(plus)===color(width())&&color(width())===color(height())&&color(height())===color(detect()),'same foreground as native zoom');
+ ok(height().getAttribute('aria-pressed')==='false','height initially unselected');
+ ok(width().getAttribute('aria-pressed')==='true','Fit Width initially selected');
+ ok(win.getComputedStyle(width()).boxShadow!=='none','Fit Width selected has a visible ring');
  ok(win.getComputedStyle(zoom).display==='none','original native Reset Zoom is hidden');
- ok(detect.getAttribute('aria-pressed')==='true','detect selected when enabled');
- ok(win.getComputedStyle(detect).boxShadow!=='none','detect selected has visible ring');
- height.click();await until(()=>height.getAttribute('aria-pressed')==='true','height mode selected');
+ ok(detect().getAttribute('aria-pressed')==='true','detect selected when enabled');
+ ok(win.getComputedStyle(detect()).boxShadow!=='none','detect selected has visible ring');
+ height().click();await until(()=>height().getAttribute('aria-pressed')==='true','height mode selected');
  await until(()=>{const c=plugin.controllers.get(reader._internalReader._primaryView);
-   return c?.appliedEpoch===c?.epoch;},'height fit settled before subsequent toolbar assertions');
- ok(win.getComputedStyle(height).boxShadow!=='none','height selected has visible ring');
- ok(width.getAttribute('aria-pressed')==='false','width deselected by height');
+   return c && c.appliedEpoch===c.epoch;},'height fit settled before subsequent toolbar assertions');
+ ok(win.getComputedStyle(height()).boxShadow!=='none','height selected has visible ring');
+ ok(width().getAttribute('aria-pressed')==='false','width deselected by height');
  const controller=plugin.controllers.get(reader._internalReader._primaryView);
  const originalScale=controller.viewer.currentScale,originalY=controller.container.scrollTop;
- height.click();
- await until(()=>plugin.mode()==='off'&&height.getAttribute('aria-pressed')==='false',
+ height().click();
+ await until(()=>plugin.mode()==='off'&&height().getAttribute('aria-pressed')==='false',
    'second height click deactivates automatic fit');
- ok(width.getAttribute('aria-pressed')==='false','both width and height are off');
+ ok(width().getAttribute('aria-pressed')==='false','both width and height are off');
  ok(Math.abs(controller.viewer.currentScale-originalScale)<.001,
    'turning height off preserves current scale');
  ok(Math.abs(controller.container.scrollTop-originalY)<2,
    'turning height off preserves scroll position');
- height.click();
+ height().click();
  await until(()=>plugin.mode()==='height','third height click reactivates');
- width.click();
+ width().click();
  await until(()=>plugin.mode()==='width','dedicated width switches from Height');
- ok(width.getAttribute('aria-pressed')==='true','width shows active state');
- ok(height.getAttribute('aria-pressed')==='false','height is mutually exclusive');
- width.click();
+ ok(width().getAttribute('aria-pressed')==='true','width shows active state');
+ ok(height().getAttribute('aria-pressed')==='false','height is mutually exclusive');
+ width().click();
  await until(()=>plugin.mode()==='off','second width click switches fit off');
- ok(width.getAttribute('aria-pressed')==='false','width selection clears');
- height.click();
+ ok(width().getAttribute('aria-pressed')==='false','width selection clears');
+ height().click();
  await until(()=>plugin.mode()==='height','height reactivated after both-off');
  const count=doc.querySelectorAll('.marginfit-toolbar').length;
  plugin.toolbar({reader,doc,append:node=>doc.querySelector('.section')?.append(node)});
  ok(doc.querySelectorAll('.marginfit-toolbar').length===count,'repeat callback no duplicate');
- ok(bar.parentNode===nativeParent&&bar.previousElementSibling===zoom,'callback does not reposition right');
+ ok(bar().parentNode===nativeParent&&bar().previousElementSibling===zoom,'callback does not reposition right');
  const alternate=doc.createElement('div');
  alternate.className='marginfit-ui-test-target';
  nativeParent.parentNode.append(alternate);
- alternate.append(bar);ok(bar.parentNode===alternate,'misplacement simulated');
- plugin.discover();ok(bar.parentNode===nativeParent&&bar.previousElementSibling===zoom,'discovery repairs misplaced controls');
+ alternate.append(bar());ok(bar().parentNode===alternate,'misplacement simulated');
+ plugin.discover();ok(bar().parentNode===nativeParent&&bar().previousElementSibling===zoom,'discovery repairs misplaced controls');
  alternate.remove();
  const c=plugin.controllers.get(reader._internalReader._primaryView);
  c.metrics.captureHorizontalFit=true; // Diagnostic geometry is opt-in since v0.1.18.
@@ -75,29 +80,29 @@ async function run(){let measurements={};try{
  ok(Math.abs(m.delta)<2,'standard Width Fit centers inside actual scrollable area within 2 CSS pixels');
  ok(m.viewportRectWidth>=m.viewportClientWidth,'scrollbar excluded from centering diagnostics');
  plugin.status(c.view,'background');
- ok(detect.title.includes('dark/nonwhite page edges'),'fallback explains detected page class');
+ ok(detect().title.includes('dark/nonwhite page edges'),'fallback explains detected page class');
  plugin.updateButtons();
- ok(detect.title.includes('dark/nonwhite page edges'),'fallback explanation survives toolbar update');
+ ok(detect().title.includes('dark/nonwhite page edges'),'fallback explanation survives toolbar update');
  plugin.status(c.view,null);
- detect.click();await until(()=>detect.getAttribute('aria-pressed')==='false','detect OFF');
- ok(win.getComputedStyle(detect).boxShadow==='none','OFF selection ring cleared');
- ok(bar.parentNode===nativeParent,'preference update preserves native positioning');
+ detect().click();await until(()=>detect().getAttribute('aria-pressed')==='false','detect OFF');
+ ok(win.getComputedStyle(detect()).boxShadow==='none','OFF selection ring cleared');
+ ok(bar().parentNode===nativeParent,'preference update preserves native positioning');
  // Replaced Width/Height controls remain usable when margin recognition is disabled.
  // Width is already active from the horizontal-fit check above: first click turns it off.
- width.click();await until(()=>plugin.mode()==='off','Fit Width toggles OFF with detection disabled');
- width.click();
- await until(()=>plugin.mode()==='width'&&width.getAttribute('aria-pressed')==='true',
+ width().click();await until(()=>plugin.mode()==='off','Fit Width toggles OFF with detection disabled');
+ width().click();
+ await until(()=>plugin.mode()==='width'&&width().getAttribute('aria-pressed')==='true',
    'Fit Width uses native PDF fit when detection is OFF');
- height.click();
- await until(()=>plugin.mode()==='height'&&height.getAttribute('aria-pressed')==='true',
+ height().click();
+ await until(()=>plugin.mode()==='height'&&height().getAttribute('aria-pressed')==='true',
    'Fit Height uses native PDF fit when detection is OFF');
- height.click();
+ height().click();
  await until(()=>plugin.mode()==='off','native-fit mode can be switched off');
  ok(win.getComputedStyle(zoom).display==='none','native Reset Zoom remains hidden when detection is OFF');
  // Master Detect Margins is independent of the fit-mode pair.
- detect.click();await until(()=>plugin.enabled(),'detect enabled again');
- height.click();await until(()=>plugin.mode()==='height','height mode enabled for persistence check');
- height.click();await until(()=>plugin.mode()==='off','both fit modes turned off');
+ detect().click();await until(()=>plugin.enabled(),'detect enabled again');
+ height().click();await until(()=>plugin.mode()==='height','height mode enabled for persistence check');
+ height().click();await until(()=>plugin.mode()==='off','both fit modes turned off');
  const writes=c.metrics.writes.length;
  const keepScale=c.viewer.currentScale,keepTop=c.container.scrollTop;
  await sleep(900);
@@ -111,8 +116,8 @@ async function run(){let measurements={};try{
  ok(c2.mode==='off','fit OFF persists for newly opened PDFs');
  await sleep(800);
  ok(c2.metrics.writes.length===0,'new PDF stays unmodified when both modes OFF');
- height.click();await until(()=>c2.mode==='height','mode change propagates to other PDF reader');
- height.click();await until(()=>c2.mode==='off','turning off propagates to other PDF reader');
+ height().click();await until(()=>c2.mode==='height','mode change propagates to other PDF reader');
+ height().click();await until(()=>c2.mode==='off','turning off propagates to other PDF reader');
  plugin.stop();
  ok(win.getComputedStyle(zoom).display!=='none','native Reset Zoom restores on plugin shutdown');
  await finish({passed:true,measurements});

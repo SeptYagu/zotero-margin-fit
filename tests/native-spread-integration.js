@@ -84,7 +84,15 @@ async function run(){try{
  // User changes Zotero's native spread setting while Height Fit is active.
  v.spreadMode=1;await sleep(200);
  assert(spreadButton()?.dataset.spreadMode==='1',"Button reflects external Odd Spreads selection");
- await c.snapToContent(5,3);await sleep(200);
+ // The prior assertion deliberately selected page 5 in an even spread.
+ // PDF.js can retain that physical page or its first sheet when switching
+ // layout. Explicitly establish the named 3–4 starting spread before the
+ // test requests a turn from 3 to 5; a hard-coded previous page is not state.
+ v.currentPageNumber=3;
+ await until(()=>c.page()===3);
+ await c.request('height');
+ if(!await until(()=>c.page()===3 && c.lastPage===3,2500))throw Error('Could not establish odd spread 3–4 before navigation');
+ await c.snapToContent(5,c.lastPage);await sleep(200);
  assert(c.lastPage===5 && v.spreadMode===1,"Height Fit navigates native Odd Spread 3-4 to 5-6");
  // A layout change must fit the page already on screen, without another Fit click or page turn.
  v.spreadMode=0;await sleep(180);

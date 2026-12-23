@@ -114,10 +114,26 @@ async function run(){try{
    details.switchFits.push({mode,page,start,scaleBefore,scaleAfter:v.currentScale,firstFrame});
    assert(firstFrame.mode===mode && firstFrame.edges.every(edge=>edge>=-5),
      "First layout frame keeps all Height Fit content visible in layout "+mode);
-   const fits=await until(()=>c.appliedEpoch===c.epoch && c.lastPage===start &&
-     contentEdges(start).every(edge=>edge>=-5),480);
-   assert(fits,"Height Fit immediately fits the current page or spread in layout "+mode);
-   await assertSettled(firstFrame.position,"Height Fit retains its first-frame position in layout "+mode);
+   // appliedEpoch also tracks inputs, not just fitting. A native Firefox
+   // scroll/resize can advance epoch after a fully fitted first frame; idle
+   // refinement deliberately waits 500ms. A 480ms equality timeout therefore
+   // does not measure the displayed page. Measure the actual layout on *every*
+   // frame for longer than that old deadline, not only at the beginning/end.
+   const frameClock=c.win.performance;
+   const since=frameClock.now(), proof={frames:0,elapsedMs:0,privateEpochCaughtUp:false,fail:null};
+   do {
+     const frame=await nextFrame(()=>({mode:v.spreadMode,page:c.lastPage,
+       edges:contentEdges(start),position:viewportPosition(),epoch:c.epoch,applied:c.appliedEpoch}));
+     proof.frames++; proof.elapsedMs=frameClock.now()-since;
+     if(frame.epoch===frame.applied)proof.privateEpochCaughtUp=true;
+     if(frame.mode!==mode || frame.page!==start || !frame.edges.every(edge=>edge>=-5) ||
+         !frame.position.every((value,i)=>value===firstFrame.position[i])){
+       proof.fail=frame;break;
+     }
+   }while(proof.elapsedMs<650 || proof.frames<2);
+   details.switchFits.at(-1).observed=proof;
+   assert(!proof.fail && proof.frames>=2,"Every layout frame keeps the same fitted page or spread visible in layout "+mode);
+   assert(!proof.fail && proof.elapsedMs>=650,"Height Fit retains its first-frame position in layout "+mode);
  }
  // Hold the second sheet's bounds as if its foreground detection were still running.
  const page=v.currentPageNumber, start=page%2===0?page-1:page;

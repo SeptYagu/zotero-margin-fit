@@ -89,10 +89,67 @@
     "Stock 0.1.21 was natively rejected on 11.0; 0.1.22 activates without overriding normal host version checks. Active 0.1.21 upgraded to 0.1.22 on 9.0.6/10.0.8. Off/height preferences survive; attachment bytes stayed identical on both samples in all three clients.",
     "Previously reproduced 34 CSS pixel late viewport-height change displaced the restored center by approximately 5.69 PDF points; the corrected final 11.0 full-core run is recorded above. No PDF/caches are rewritten and new logic schedules no timer.",
     "9.0.6 parallel-load first run missed the existing 480ms completion check for one single-page spread transition, with its first painted frame correct; unchanged final XPI and assertion passed all 44 checks when run serially.",
-    "An actual closed window on 9.0.6 exposed a dead-wrapper focus lookup; closed windows are skipped."
+    "An actual closed window on 9.0.6 exposed a dead-wrapper focus lookup; closed windows are skipped.",
+    "Across six native Zotero 11 runs (3 control / 3 final), 612 measured frames retained exactly the selected page, scale and scroll coordinates without clipped content. In 26 of those same frames, the private input epoch and applied epoch differed; they are not a visual completion signal. The release gate now checks every frame from first paint for at least 650ms rather than treating a 480ms private counter timeout as a visible jump."
   ],
   "limits": [
     "Current Windows/macOS clients and physical mouse/keyboard were not exercised in this release pass. WebDriver tested trusted coordinate clicks in the native Linux reader.",
     "Previous-version upgrade uses normal local-file installation and native AddonManager; it does not claim verification of the new public update endpoint before its publication. This XPI is not an empirical test of every patch release, OS, future document or performance workload."
+  ],
+  "frameTrace": [
+    {
+      "trial": 1,
+      "graphics": "0.1.21 with only 11 ceiling",
+      "frames": 102,
+      "privateEpochMismatch": 4,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    },
+    {
+      "trial": 2,
+      "graphics": "final 0.1.22",
+      "frames": 102,
+      "privateEpochMismatch": 5,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    },
+    {
+      "trial": 3,
+      "graphics": "0.1.21 with only 11 ceiling",
+      "frames": 102,
+      "privateEpochMismatch": 6,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    },
+    {
+      "trial": 4,
+      "graphics": "final 0.1.22",
+      "frames": 102,
+      "privateEpochMismatch": 2,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    },
+    {
+      "trial": 5,
+      "graphics": "0.1.21 with only 11 ceiling",
+      "frames": 102,
+      "privateEpochMismatch": 4,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    },
+    {
+      "trial": 6,
+      "graphics": "final 0.1.22",
+      "frames": 102,
+      "privateEpochMismatch": 5,
+      "changedViewport": 0,
+      "wrongPage": 0,
+      "clipped": 0
+    }
   ]
 }

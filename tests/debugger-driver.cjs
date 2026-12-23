@@ -5,12 +5,17 @@ const driverPath = process.argv[3];
 const socket = net.createConnection({ host: '127.0.0.1', port });
 let buffer = Buffer.alloc(0);
 const waiters = [];
+const earlyEvaluations = [];
 function send(message) {
   const data = JSON.stringify(message);
   socket.write(Buffer.byteLength(data) + ':' + data);
 }
 function receive(predicate) {
   return new Promise((resolve, reject) => {
+    // Firefox may send evaluateJSAsync's reply and its completion in one TCP
+    // read. Promise continuations install the second waiter only afterwards.
+    const early=earlyEvaluations.findIndex(predicate);
+    if(early>=0){resolve(earlyEvaluations.splice(early,1)[0]);return;}
     const waiter = { predicate, resolve, reject };
     // Busy Zotero installations may need longer to initialize the debugger actor.
     waiter.timer = setTimeout(() => reject(new Error('Debugger response timed out')), 60000);
@@ -32,6 +37,9 @@ socket.on('data', data => {
       const waiter = waiters.splice(index, 1)[0];
       clearTimeout(waiter.timer);
       waiter.resolve(message);
+    } else if (message.type==='evaluationResult') {
+      if (earlyEvaluations.length>=32) earlyEvaluations.shift();
+      earlyEvaluations.push(message);
     }
   }
 });

@@ -2,7 +2,7 @@ name: Publish verified MarginFit XPI
 on:
   push:
     branches: [main]
-    paths: ['release-asset.sha256']
+    paths: ['release-asset.sha256', 'release/request.json']
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -34,6 +34,8 @@ jobs:
           assert version==json.loads((root/'package.json').read_text())['version']
           name=f'dist/zotero-margin-fit-{version}.xpi'; data=(root/name).read_bytes()
           digest=hashlib.sha256(data).hexdigest(); assert (root/'release-asset.sha256').read_text()==f'{digest}  {name}\n'
+          request=json.loads((root/'release/request.json').read_text())
+          assert request['version']==version and request['sha256']==digest and int(request['request'])>0
           assert manifest['applications']['zotero']['id']=='marginfit@septyagu.local'
           with zipfile.ZipFile(root/name) as z:
               allowed=['LICENSE','bootstrap.js','manifest.json','src/core.js','src/persistent-cache.js','src/runtime.js']

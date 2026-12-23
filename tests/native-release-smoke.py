@@ -52,19 +52,38 @@ def suite(binary, version, xpi, driver):
                 # Do not consume a debugger connection just to probe readiness.
                 # Only retry a transport refusal that occurred before evaluation.
                 time.sleep(5)
-                deadline = time.monotonic()+45
-                while True:
-                    r=subprocess.run(['node',str(ROOT/'tests/debugger-driver.cjs'),str(port),str(ROOT/'tests'/driver)],
-                                     cwd=ROOT,env=env,capture_output=True,text=True,timeout=90)
-                    if r.returncode==0:
-                        break
-                    if 'ECONNREFUSED' not in r.stderr or p.poll() is not None or time.monotonic()>deadline:
-                        raise RuntimeError(r.stderr or 'Zotero debugger did not become ready')
-                    time.sleep(.5)
-                deadline=time.monotonic()+270
-                while not (work/'result.json').exists() and p.poll() is None and time.monotonic()<deadline: time.sleep(.25)
+                deadline = time.monotonic()+270
+                result_path=work/'result.json'
+                debug=None
+                try:
+                    while time.monotonic()<deadline and not result_path.exists():
+                        if debug is None:
+                            debug=subprocess.Popen(['node',str(ROOT/'tests/debugger-driver.cjs'),str(port),str(ROOT/'tests'/driver)],
+                                                   cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                        code=debug.poll()
+                        if code is not None and code!=0:
+                            _,err=debug.communicate()
+                            # A refusal happens before evaluation. All other failures
+                            # leave evaluation single-shot; only the app's completed
+                            # result (not an ack, progress file, or screenshots) counts.
+                            if 'ECONNREFUSED' in err and p.poll() is None:
+                                debug=None
+                            else:
+                                print(err.strip(),flush=True)
+                                break
+                        if p.poll() is not None: break
+                        time.sleep(.3)
+                    # When the driver timed out after requesting evaluation, the
+                    # app can still be running the suite. Never rerun its side effects.
+                    while time.monotonic()<deadline and p.poll() is None and not result_path.exists(): time.sleep(.25)
+                    if not result_path.exists(): raise RuntimeError(f'{version} {driver}: no completed result from the real client')
+                finally:
+                    if debug is not None and debug.poll() is None:
+                        debug.terminate();debug.wait(5)
                 result=json.loads((work/'result.json').read_text())
-                if not result.get('passed') or not result.get('checks'): raise RuntimeError(f'{driver}: {result.get("error")}')
+                expected={'integration-bootstrap.js':81,'native-spread-integration.js':44,'v0113-mode-toggle-integration.js':34}[driver]
+                if not result.get('passed') or len(result.get('checks',[]))<expected:
+                    raise RuntimeError(f'{driver}: {result.get("error") or "incomplete native checks"}')
                 if driver=='integration-bootstrap.js':
                     if result['version']!=version or result['measurements']['pluginVersion']!=VERSION:
                         raise RuntimeError('Native report did not verify the requested product and add-on versions')

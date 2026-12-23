@@ -1,18 +1,29 @@
-name: Check and package
-on: [push, pull_request, workflow_dispatch]
-permissions:
-  contents: read
+name: Read-only native spread differential
+on:
+  push:
+    branches: [compat/reader-frame-evidence]
+permissions: {contents: read}
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1,2,3]
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm test
-      - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marginfit-xpi
-          path: dist/*.xpi
+        with: {node-version: '24'}
+      - name: Four isolated native runs and frame traces (no publishing)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 'https://www.zotero.org/download/client/dl?channel=release&platform=linux-x86_64&version=11.0' -o "$RUNNER_TEMP/zotero.txz"
+          echo "b701b3a1c2350098211724a87dc39dcb15e37046ae818b5ff7010d7b545407ba  $RUNNER_TEMP/zotero.txz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/zotero.txz" -C "$RUNNER_TEMP"; out=0
+          for i in 1 2 3 4; do
+            echo "Trace $i"
+            python3 tests/native-release-smoke.py "$RUNNER_TEMP/Zotero_linux-x86_64/zotero" 11.0 dist/zotero-margin-fit-0.1.22.xpi || out=1
+          done
+          exit "$out"

@@ -131,7 +131,9 @@ async function run(){try{
    const since=frameClock.now(), proof={frames:0,elapsedMs:0,privateEpochCaughtUp:false,fail:null};
    do {
      const frame=await nextFrame(()=>({mode:v.spreadMode,page:c.lastPage,
-       edges:contentEdges(start),position:viewportPosition(),epoch:c.epoch,applied:c.appliedEpoch}));
+       edges:contentEdges(start),position:viewportPosition(),epoch:c.epoch,applied:c.appliedEpoch,
+       current:v.currentPageNumber,actualPage:c.page(),desired:start,pending:c.pendingSpread?.spread,
+       viewport:[c.container.clientWidth,c.container.clientHeight],userHeldPage:c.userHeldPage}));
      proof.frames++; proof.elapsedMs=frameClock.now()-since;
      if(frame.epoch===frame.applied)proof.privateEpochCaughtUp=true;
      if(frame.mode!==mode || frame.page!==start || !frame.edges.every(edge=>edge>=-5) ||

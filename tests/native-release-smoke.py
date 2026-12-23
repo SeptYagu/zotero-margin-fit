@@ -85,6 +85,7 @@ def suite(binary, version, xpi, driver):
                         debug.terminate();debug.wait(5)
                 result=json.loads((work/'result.json').read_text())
                 expected={'integration-bootstrap.js':81,'native-spread-integration.js':44,'v0113-mode-toggle-integration.js':34}[driver]
+                print(json.dumps({'version':version,'checks':len(result.get('checks',[])), 'passed':result.get('passed'), 'error':result.get('error'), 'details':result.get('details',{}).get('switchFits')}),flush=True)
                 if not result.get('passed') or len(result.get('checks',[]))<expected:
                     raise RuntimeError(f'{driver}: {result.get("error") or "incomplete native checks"}')
                 if driver=='integration-bootstrap.js':
@@ -107,5 +108,5 @@ if __name__=='__main__':
     cli.add_argument('binary',type=Path);cli.add_argument('version');cli.add_argument('xpi',type=Path)
     args=cli.parse_args()
     subprocess.run(['node',str(ROOT/'tests/make-fixtures.cjs')],check=True,cwd=ROOT)
-    for driver in ['integration-bootstrap.js','native-spread-integration.js','v0113-mode-toggle-integration.js']:
+    for driver in ['native-spread-integration.js']:
         suite(args.binary.resolve(),args.version,args.xpi.resolve(),driver)

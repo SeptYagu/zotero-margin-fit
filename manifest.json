@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "MarginFit",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Fit PDF content width or height with automatic margin detection and stable zoom. 自动识别 PDF 白边，适合内容宽度或高度，保持阅读位置稳定。",
   "author": "SeptYagu",
   "homepage_url": "https://github.com/SeptYagu/zotero-margin-fit",
@@ -10,7 +10,7 @@
       "id": "marginfit@septyagu.local",
       "update_url": "https://raw.githubusercontent.com/SeptYagu/zotero-margin-fit/main/updates.json",
       "strict_min_version": "9.0",
-      "strict_max_version": "10.0.*"
+      "strict_max_version": "11.0.*"
     }
   }
 }

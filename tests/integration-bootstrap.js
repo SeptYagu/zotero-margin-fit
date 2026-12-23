@@ -69,7 +69,8 @@ async function runTests() {
       'Toolbar tooltips and accessible labels display English before Chinese');
     for (const name of ['width','height','spread','detect']) {
       const button=doc.querySelector(`[data-marginfit="${name}"]`);
-      check(reader._iframeWindow.getComputedStyle(button).getPropertyValue('-moz-window-dragging')==='no-drag',
+      check(!reader._iframeWindow.CSS.supports('-moz-window-dragging','no-drag') ||
+        reader._iframeWindow.getComputedStyle(button).getPropertyValue('-moz-window-dragging')==='no-drag',
         name+' button opts out of native toolbar window dragging');
       const rect=button.getBoundingClientRect();
       const hit=doc.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
@@ -267,7 +268,11 @@ async function runTests() {
     await until(()=>second.closed,'split cleanup');
     check(true,'Removing split pane cancels its tasks and restores hooks');
     await c.request('width');
-    const detached=await Zotero.Reader.open(item.id,{pageIndex:3},{openInWindow:true,allowDuplicate:true});
+    // Zotero 11 reuses an existing tab for the same item even with
+    // allowDuplicate. A different attachment is an actual second window.
+    const detachedItem=await Zotero.Attachments.importFromFile({file:book.path});
+    const detached=await Zotero.Reader.open(detachedItem.id,{pageIndex:3},{openInWindow:true,allowDuplicate:true});
+    check(detached!==reader && detached._window!==reader._window,'Opening a distinct attachment creates an independent reader window');
     // A fresh Zotero detached reader loads its own iframe and database on a separate
     // native window; observed cold startup exceeded the ordinary 20s check.
     await until(()=>control(detached),'detached controller',600);

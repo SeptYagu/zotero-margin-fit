@@ -1,0 +1,98 @@
+{
+  "version": "0.1.22",
+  "sourceBase": "20847b6a75669962be347c9a4389d234e4f38320",
+  "xpiSha256": "b935dc0704b36ecceb0984563b9f6e1a4d80cbd33ee980cb4a9059a859c79236",
+  "xpiBytes": 34503,
+  "unit": {
+    "passed": 121,
+    "failed": 0
+  },
+  "platform": "Debian 13 x86-64; real official desktop Zotero Linux binaries in isolated headless profiles; no account or personal library",
+  "nativePassed": {
+    "9.0.6": {
+      "buildID": "20260707150941",
+      "checks": {
+        "integration-bootstrap": 81,
+        "native-spread-integration": 44,
+        "previousStableInstallOrUpgradePublicPdfs": 11,
+        "coldRestartDisableEnableUninstall": 5
+      },
+      "totalVerifiedChecks": 141,
+      "openingAnchorInPDFPoints": {
+        "before": 386.70886075949363,
+        "after": 386.5326278659613
+      }
+    },
+    "10.0.8": {
+      "buildID": "20261106171756",
+      "checks": {
+        "integration-bootstrap": 81,
+        "native-spread-integration": 44,
+        "v0112-content-page-integration": 28,
+        "v0113-mode-toggle-integration": 34,
+        "v0115-all-open-indexing-integration": 6,
+        "v0115-annotation-background": 2,
+        "v015-integration": 27,
+        "v016-ui-integration": 18,
+        "v019-rotate-fingerprint": 6,
+        "previousStableInstallOrUpgradePublicPdfs": 11,
+        "coldRestartDisableEnableUninstall": 5
+      },
+      "totalVerifiedChecks": 262,
+      "openingAnchorInPDFPoints": {
+        "before": 386.70886075949363,
+        "after": 386.5326278659613
+      }
+    },
+    "11.0": {
+      "buildID": "20261221185745",
+      "checks": {
+        "integration-bootstrap": 81,
+        "native-spread-integration": 44,
+        "v0112-content-page-integration": 28,
+        "v0113-mode-toggle-integration": 34,
+        "v0114-active-reader-integration": 5,
+        "v0115-all-open-indexing-integration": 6,
+        "v0115-annotation-background": 2,
+        "v0115-fit-off-cache-integration": 6,
+        "v015-integration": 27,
+        "v016-ui-integration": 18,
+        "v018-background-integration": 10,
+        "v019-rotate-fingerprint": 6,
+        "webdriver-pointer": 4,
+        "window11": 8,
+        "previousStableInstallOrUpgradePublicPdfs": 11,
+        "coldRestartDisableEnableUninstall": 5
+      },
+      "totalVerifiedChecks": 295,
+      "openingAnchorInPDFPoints": {
+        "before": 386.70886075949363,
+        "after": 386.8771310993534
+      }
+    }
+  },
+  "rollbackVersion": "0.1.21",
+  "previousPackageSha256": "837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1",
+  "publicDocuments": [
+    {
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/linn.pdf",
+      "pages": 1,
+      "sha256": "e923f6e8e036185f8f2aae5f7fdeefd8ac658d627cebd4ebf630de4cbf0a2d64"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/mozilla/pdf.js/master/web/compressed.tracemonkey-pldi-09.pdf",
+      "pages": 14,
+      "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113"
+    }
+  ],
+  "findings": [
+    "Stock 0.1.21 was natively rejected on 11.0; 0.1.22 activates without overriding normal host version checks. Active 0.1.21 upgraded to 0.1.22 on 9.0.6/10.0.8. Off/height preferences survive; attachment bytes stayed identical on both samples in all three clients.",
+    "Previously reproduced 34 CSS pixel late viewport-height change displaced the restored center by approximately 5.69 PDF points; the corrected final 11.0 full-core run is recorded above. No PDF/caches are rewritten and new logic schedules no timer.",
+    "9.0.6 parallel-load first run missed the existing 480ms completion check for one single-page spread transition, with its first painted frame correct; unchanged final XPI and assertion passed all 44 checks when run serially.",
+    "An actual closed window on 9.0.6 exposed a dead-wrapper focus lookup; closed windows are skipped."
+  ],
+  "limits": [
+    "Current Windows/macOS clients and physical mouse/keyboard were not exercised in this release pass. WebDriver tested trusted coordinate clicks in the native Linux reader.",
+    "Previous-version upgrade uses normal local-file installation and native AddonManager; it does not claim verification of the new public update endpoint before its publication. This XPI is not an empirical test of every patch release, OS, future document or performance workload."
+  ]
+}

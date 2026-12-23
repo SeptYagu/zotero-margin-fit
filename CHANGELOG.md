@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.22 - 2026-12-23
+
+- Support Zotero 11.0.x while retaining the 9.0 minimum. Fix a small opening-position jump when Zotero finishes laying out its reader after the first width fit.
+- If you scroll, navigate or zoom, your position wins. Closed reader windows are ignored when selecting the active reader.
+- See [native regression record](tests/release-evidence.json) for the exact clients and known limits. No cache-format or PDF changes.
+
 ## 0.1.21 - 2026-12-16
 
 - Lower the minimum supported Zotero version to 9.0; keep the 10.0.x upper bound. PDF fitting and reader code are unchanged.

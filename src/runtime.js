@@ -69,6 +69,10 @@ var MarginFitRuntime = (() => {
         }));
       }
       this.listen(this.container, "scroll", () => {
+        // An opening-height correction may be delivered after the mute period.
+        const ours=this.openingScrollTop;
+        this.openingScrollTop=null;
+        if (ours!=null && Math.abs(this.container.scrollTop-ours)<=0.5) return;
         if (!this.muted) this.input(true);
       });
       this.listen(this.container, "wheel", () => this.input(true), { passive: true });
@@ -125,7 +129,9 @@ var MarginFitRuntime = (() => {
         this.resize = new this.win.ResizeObserver(() => {
           const size = [this.container.clientWidth,this.container.clientHeight];
           if (size.every((value,i) => value === this.size[i])) return;
+          const heightChanged = size[1] !== this.size[1];
           this.size = size;
+          if (heightChanged && this.openingAnchor) this.settleOpeningAnchor();
           if (this.muted) return;
           this.anchor = this.viewer.currentScale;
           this.manual = false; this.input();
@@ -230,7 +236,32 @@ var MarginFitRuntime = (() => {
       if(old.pageBottom<root.top || old.pageTop>root.bottom)return this.page();
       return p;
     }
+    // PDF.js can finish laying out Zotero's toolbar after the first fit. A
+    // changed reader height shifts the center even when scrollTop is identical.
+    // Hold only the opening anchor, not subsequent navigation or a user's pan.
+    settleOpeningAnchor() {
+      const a = this.openingAnchor;
+      if (!a) return;
+      if (this.closed || this.dragging || this.manual || this.host.now()-a.at > 1200 ||
+          this.viewer.currentPageNumber !== a.page || this.viewer.currentScale !== a.zoom ||
+          Math.abs(this.container.scrollTop-a.top) > 1) {
+        this.openingAnchor = null;
+        return;
+      }
+      const root = this.container.getBoundingClientRect();
+      const height = root.bottom-root.top;
+      if (height === a.height) return; // a scrollbar-only notification
+      this.openingAnchor = null;
+      const page = this.viewer.getPageView(a.page-1);
+      const offset = a.y*page.viewport.scale -
+        ((root.top+root.bottom)/2-page.div.getBoundingClientRect().top);
+      if (Math.abs(offset) >= 1) {
+        this.container.scrollTop += offset;
+        this.openingScrollTop=this.container.scrollTop;
+      }
+    }
     input(userMovement = false) {
+      if (userMovement) this.openingAnchor = null;
       if (this.closed) return;
       // Do not infer a user override from pagechanging/resize/rotation events.
       // Genuine scroll, wheel, touch or navigation-key activity claims this page.
@@ -668,6 +699,11 @@ var MarginFitRuntime = (() => {
             verticalWritten = true;
           }
         }
+        if (initial && scaled && !explicit) {
+          this.openingAnchor = {page:p, zoom:this.viewer.currentScale, y:anchorY,
+            top:this.container.scrollTop, height:root.bottom-root.top, at:this.host.now()};
+          this.settleOpeningAnchor();
+        }
         this.lastPage = p;
         if (horizontalWritten || verticalWritten) {
           this.metrics.writes?.push({type:"position",page:p,
@@ -684,7 +720,7 @@ var MarginFitRuntime = (() => {
     }
     toggle() {
       if (this.closed) return;
-      this.epoch++; this.cancelTimer(); this.manual = false; this.muted = false;
+      this.epoch++; this.cancelTimer(); this.manual = false; this.muted = false; this.openingAnchor = null;
       this.pendingSpread = null;
       this.userHeldPage = null;
       this.host.clearTimeout(this.inputFlushTimer); this.inputFlushTimer = null;
@@ -892,16 +928,16 @@ var MarginFitRuntime = (() => {
     activeReader() {
       const readers=this.Zotero.Reader._readers || [];
       const mainWindows=this.Zotero.getMainWindows();
-      const detached=readers.find(r=>r._window && !mainWindows.includes(r._window) &&
-        r._window.document?.hasFocus?.());
-      const selected=readers.find(r=>mainWindows.some(w=>
-        w.Zotero_Tabs?.selectedID===r.tabID && w.document?.hasFocus?.()));
-      const focused=readers.find(r=>r._iframeWindow?.document?.hasFocus?.());
+      const hasFocus=w=>alive(w) && w.document?.hasFocus?.();
+      const detached=readers.find(r=>!mainWindows.includes(r._window) && hasFocus(r._window));
+      const selected=readers.find(r=>r.tabID && mainWindows.some(w=>
+        alive(w) && w.Zotero_Tabs?.selectedID===r.tabID && hasFocus(w)));
+      const focused=readers.find(r=>hasFocus(r._iframeWindow));
       return detached||selected||focused||null;
     }
     preferredIndexerController() {
       const readers=this.Zotero.Reader._readers || [];
-      const controller=reader=>this.controllers.get(reader?._internalReader?._primaryView);
+      const controller=reader=>alive(reader?._internalReader) ? this.controllers.get(reader._internalReader._primaryView) : null;
       // Detect Margins is the indexing master switch. The Width/Height/OFF
       // fit toggle controls viewport adjustments, not background cache work.
       const eligible=c=>c && !c.closed && !c.session.paused &&

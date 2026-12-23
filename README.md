@@ -4,7 +4,7 @@
 
 **Read the PDF content, not the margins.**
 
-MarginFit is a plugin for the Zotero 10 PDF reader. It detects excessive or uneven page margins, fits the actual content to your window, makes page-by-page reading easier, and brings Zotero's native single-page / two-page switch into the reader toolbar.
+MarginFit is a plugin for the Zotero 9–11 PDF reader. It detects excessive or uneven page margins, fits the actual content to your window, makes page-by-page reading easier, and brings Zotero's native single-page / two-page switch into the reader toolbar.
 
 **[Download the latest release](https://github.com/SeptYagu/zotero-margin-fit/releases/latest)** · **[Report an issue](https://github.com/SeptYagu/zotero-margin-fit/issues)** · **[中文说明](#中文说明)**
 
@@ -69,7 +69,7 @@ Existing installations can receive approved releases through Zotero's plugin upd
 
 ## Compatibility and limitations
 
-- **Zotero:** 9.0–10.0.x. The 9.0.x compatibility release was tested on Linux (and on Windows for the Windows-only 9.0.5); previous 10.0.x verification used Windows. Not every Zotero version and operating system combination has been tested.
+- **Zotero:** 9.0–11.0.x. v0.1.22 was exercised in native Linux clients 9.0.6, 10.0.8 and 11.0. See [test scope and limitations](tests/release-evidence.json); this is not a claim that every OS or point release was tested.
 - **PDF quality:** Scanned pages, unusual dark edges or irregular layouts may require conservative boundary detection.
 - **Two-page height fitting:** Both detected content areas are fitted together. Unusual scans or unreliable boundaries can still require the conservative full-page fallback.
 - **Privacy and originals:** No OCR, network analysis, PDF rewriting or annotation-coordinate changes.
@@ -104,11 +104,11 @@ MarginFit caches detected page boundaries locally to speed up future reading. Af
 
 从 [最新版本下载页面](https://github.com/SeptYagu/zotero-margin-fit/releases/latest) 下载 **.xpi** 安装包，在 Zotero 的 **Tools（工具）→ Plugins（插件）→ 从文件安装插件** 中安装，打开 PDF 即可使用。
 
-支持 **Zotero 9.0–10.0.x**。9.0.x 在 Linux 实测，其中仅发布 Windows 版的 9.0.5 在 Windows 上测得；先前的 10.0.x 验证使用 Windows；未逐一测试所有版本和操作系统组合。扫描杂线、背景色和不规则页面可能影响识别；双页适合高度时以两页正文的完整边界共同缩放，识别不可靠时保守回退。
+支持 **Zotero 9.0–11.0.x**。本版在 Linux 原生 Zotero 9.0.6、10.0.8、11.0 上验证，详见[范围与限制](tests/release-evidence.json)；未逐一测试所有版本和操作系统组合。扫描杂线、背景色和不规则页面可能影响识别；双页适合高度时以两页正文的完整边界共同缩放，识别不可靠时保守回退。
 
 ## Development
 
-Building and unit tests require Node.js 20+. Native integration tests require Zotero 10 and use disposable test profiles.
+Building and unit tests require Node.js 20+. Native integration tests use the specified stock Zotero client and disposable profiles; never point them at a personal library.
 
 | Task | Command |
 | --- | --- |

@@ -1,45 +1,144 @@
 name: Publish verified MarginFit XPI
-
 on:
   push:
-    branches:
-      - 'publish/v*'
-
-permissions:
-  contents: write
-
+    branches: [main]
+    paths: ['release-asset.sha256']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: marginfit-formal-release
+  cancel-in-progress: false
 jobs:
-  publish:
-    if: github.repository == 'SeptYagu/zotero-margin-fit'
-    runs-on: ubuntu-latest
+  package:
+    if: github.repository == 'SeptYagu/zotero-margin-fit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    outputs:
+      clients: ${{ steps.prepare.outputs.clients }}
+      version: ${{ steps.prepare.outputs.version }}
+      digest: ${{ steps.prepare.outputs.digest }}
     steps:
-      - name: Checkout release staging branch
-        uses: actions/checkout@v4
-
-      - name: Validate artifact against recorded SHA-256 and release tag
-        shell: bash
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: npm test
+      - id: prepare
+        name: Match the verified candidate to every shipped source file
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#publish/v}"
-          test "$VERSION" != "$GITHUB_REF_NAME"
-          test "$(node -p "require('./manifest.json').version")" = "$VERSION"
-          test -f "dist/zotero-margin-fit-$VERSION.xpi"
-          test -f "release-asset.sha256"
-          test -f "RELEASE_NOTES.md"
-          sha256sum -c release-asset.sha256
-          git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"
-
-      - name: Create GitHub release with prevalidated Windows XPI
-        shell: bash
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,zipfile,os
+          root=pathlib.Path('.'); manifest=json.loads((root/'manifest.json').read_text())
+          version=manifest['version']; assert re.fullmatch(r'\d+\.\d+\.\d+',version)
+          assert version==json.loads((root/'package.json').read_text())['version']
+          name=f'dist/zotero-margin-fit-{version}.xpi'; data=(root/name).read_bytes()
+          digest=hashlib.sha256(data).hexdigest(); assert (root/'release-asset.sha256').read_text()==f'{digest}  {name}\n'
+          assert manifest['applications']['zotero']['id']=='marginfit@septyagu.local'
+          with zipfile.ZipFile(root/name) as z:
+              allowed=['LICENSE','bootstrap.js','manifest.json','src/core.js','src/persistent-cache.js','src/runtime.js']
+              assert sorted(z.namelist())==allowed
+              for f in allowed: assert z.read(f)==(root/f).read_bytes()
+          clients=json.loads((root/'tests/release-clients.json').read_text()); assert clients
+          for c in clients: assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?',c['version']) and re.fullmatch('[a-f0-9]{64}',c['archiveSha256'])
+          assert len(set(c['version'] for c in clients))==len(clients)
+          evidence=json.loads((root/'tests/release-evidence.json').read_text())
+          assert evidence['xpiSha256']==digest and evidence['version']==version and evidence['nativePassed']
+          assert set(evidence['nativePassed'])==set(c['version'] for c in clients)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print(f'version={version}\ndigest={digest}\nclients='+json.dumps(clients,separators=(',',':')),file=f)
+          PY
+  native:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ${{ fromJSON(needs.package.outputs.clients) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Install exact official native client and exercise real reader
+        env:
+          ZVERSION: ${{ matrix.client.version }}
+          ZSHA: ${{ matrix.client.archiveSha256 }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://www.zotero.org/download/client/dl?channel=release&platform=linux-x86_64&version=$ZVERSION" -o "$RUNNER_TEMP/zotero.txz"
+          echo "$ZSHA  $RUNNER_TEMP/zotero.txz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/zotero.txz" -C "$RUNNER_TEMP"
+          python3 tests/native-release-smoke.py "$RUNNER_TEMP/Zotero_linux-x86_64/zotero" "$ZVERSION" "dist/zotero-margin-fit-$VERSION.xpi"
+  release:
+    needs: [package,native]
+    if: github.repository == 'SeptYagu/zotero-margin-fit' && github.ref == 'refs/heads/main' && success()
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ github.sha }}', fetch-depth: 0}
+      - name: Create or verify immutable release, then advance only the verified feed
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          DIGEST: ${{ needs.package.outputs.digest }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#publish/v}"
-          TAG="v$VERSION"
-          FILE="dist/zotero-margin-fit-$VERSION.xpi"
-          gh release create "$TAG" "$FILE" \
-            --verify-tag \
-            --latest \
-            --title "MarginFit $TAG" \
-            --notes-file RELEASE_NOTES.md
+          tag="v$VERSION"; asset="zotero-margin-fit-$VERSION.xpi"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch origin main --tags
+          # A rerun may follow its own feed-only commit. Never publish over unrelated new source.
+          tip=$(git rev-parse origin/main)
+          git merge-base --is-ancestor "$GITHUB_SHA" "$tip"
+          git diff --quiet "$GITHUB_SHA" "$tip" -- . ':(exclude)updates.json'
+          echo "$DIGEST  dist/$asset" | sha256sum -c -
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+            test "$(git rev-list -n1 "$tag")" = "$GITHUB_SHA" || { echo 'Existing tag targets different code'; exit 1; }
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          if ! gh release view "$tag" --json tagName > /dev/null; then
+            gh release create "$tag" --verify-tag --draft --title "MarginFit $tag" --notes-file RELEASE_NOTES.md
+          fi
+          gh release view "$tag" --json assets,isDraft,isPrerelease > "$RUNNER_TEMP/release.json"
+          test "$(jq -r .isPrerelease "$RUNNER_TEMP/release.json")" = false
+          draft=$(jq -r .isDraft "$RUNNER_TEMP/release.json")
+          count=$(jq -r --arg a "$asset" '[.assets[]|select(.name==$a)]|length' "$RUNNER_TEMP/release.json")
+          if [ "$count" = 0 ]; then
+            test "$draft" = true || { echo 'Published release lacks expected asset; not replacing it'; exit 1; }
+            gh release upload "$tag" "dist/$asset"
+          else
+            test "$count" = 1
+          fi
+          gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP"
+          echo "$DIGEST  $RUNNER_TEMP/$asset" | sha256sum -c -
+          if [ "$draft" = true ]; then gh release edit "$tag" --draft=false --latest; fi
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset"
+          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/public.xpi"
+          echo "$DIGEST  $RUNNER_TEMP/public.xpi" | sha256sum -c -
+          git checkout --detach "$tip"
+          export url
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path('updates.json');manifest=json.loads(pathlib.Path('manifest.json').read_text())
+          a=manifest['applications']['zotero'];v=os.environ['VERSION'];assert manifest['version']==v
+          original=json.loads(p.read_text())['addons'][a['id']]['updates']
+          def key(x):return tuple(int(y) for y in x.split('.'))
+          assert all(key(x['version'])<=key(v) for x in original),'Refusing to downgrade existing feed'
+          new={'version':v,'update_link':os.environ['url'],'update_hash':'sha256:'+os.environ['DIGEST'],'applications':{'zotero':{k:a[k] for k in ['strict_min_version','strict_max_version']}}}
+          p.write_text(json.dumps({'addons':{a['id']:{'updates':[new]}}},indent=2)+'\n')
+          PY
+          if ! git diff --quiet -- updates.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- updates.json; git commit -m "Publish verified MarginFit $tag update feed"
+            git push origin HEAD:refs/heads/main
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/contents/updates.json?ref=main" --jq .content | base64 -d > "$RUNNER_TEMP/public-feed.json"
+          cmp updates.json "$RUNNER_TEMP/public-feed.json"

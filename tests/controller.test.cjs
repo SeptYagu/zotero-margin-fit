@@ -598,3 +598,42 @@ test('Fit Height predicts horizontal scrollbar and writes scale once',async()=>{
  assert.equal(f.controller.metrics.writes.filter(x=>x.type==='scale').length,1);
  f.controller.close();
 });
+
+test('late native toolbar height change preserves the opening PDF anchor once, not a manual pan',async t=>{
+  const f=setup();t.after(()=>f.controller.close());f.enable();f.viewer.container.scrollTop=150;
+  let height=800;
+  const container=f.viewer.container;
+  container.getBoundingClientRect=()=>({left:0,right:640,top:0,bottom:height});
+  await f.controller.apply(f.record,1,0,false,true);
+  const y=()=> (container.scrollTop+height/2)/f.viewer.getPageView(0).viewport.scale;
+  const anchor=y(),top=container.scrollTop;
+  f.controller.settleOpeningAnchor();assert.equal(container.scrollTop,top,'scrollbar alone does not reanchor');
+  height-=34;f.controller.settleOpeningAnchor();
+  assert.ok(Math.abs(anchor-y())<1e-6);assert.ok(Math.abs(container.scrollTop-top-17)<1e-9);
+  f.emitDom('scroll',{});assert.equal(f.controller.userHeldPage,null,'own correction is not a manual pan');
+  const settled=container.scrollTop;height-=12;f.controller.settleOpeningAnchor();assert.equal(container.scrollTop,settled,'one correction only');
+  f.controller.openingAnchor={y:anchor,page:1,at:f.host.now(),zoom:f.viewer.currentScale,top:container.scrollTop,height};
+  f.emitDom('wheel',{});height-=20;const manual=container.scrollTop;
+  f.controller.settleOpeningAnchor();assert.equal(container.scrollTop,manual,'user input wins');
+});
+test('opening anchor never overrides native navigation, user zoom or a later resize',async t=>{
+  const f=setup(2);t.after(()=>f.controller.close());f.enable();f.viewer.container.scrollTop=150;
+  const c=f.controller,v=f.viewer;
+  for(const why of ['navigate','zoom','scroll','time']){
+    v.currentPageNumber=1;c.openingAnchor={y:500,page:1,at:f.host.now(),zoom:v.currentScale,top:v.container.scrollTop,height:844};
+    if(why==='navigate')v.currentPageNumber=2;
+    if(why==='zoom')c.openingAnchor.zoom*=2;
+    if(why==='scroll')v.container.scrollTop+=30;
+    if(why==='time')f.advance(1300);
+    const y=v.container.scrollTop;c.settleOpeningAnchor();assert.equal(v.container.scrollTop,y,why);assert.equal(c.openingAnchor,null,why);
+  }
+});
+
+test('a closed Gecko reader window cannot interrupt selection of a new live reader',t=>{
+  const dead=Object.defineProperty({},'document',{get(){throw Error('dead wrapper')}}),live={document:{hasFocus:()=>true}};
+  const before=global.Components;global.Components={utils:{isDeadWrapper:w=>w===dead}};
+  t.after(()=>{if(before===undefined)delete global.Components;else global.Components=before;});
+  const obsolete={_window:dead,_iframeWindow:dead,_internalReader:dead},wanted={_window:live,_iframeWindow:live,tabID:'wanted'};
+  const plugin=new Plugin({Zotero:{getMainWindows:()=>[live],Reader:{_readers:[obsolete,wanted]}},Services:{prefs:{}},timers:{}});
+  assert.equal(plugin.activeReader(),wanted);assert.equal(plugin.preferredIndexerController(),null);
+});

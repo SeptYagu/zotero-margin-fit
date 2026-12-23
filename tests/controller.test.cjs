@@ -637,3 +637,47 @@ test('a closed Gecko reader window cannot interrupt selection of a new live read
   const plugin=new Plugin({Zotero:{getMainWindows:()=>[live],Reader:{_readers:[obsolete,wanted]}},Services:{prefs:{}},timers:{}});
   assert.equal(plugin.activeReader(),wanted);assert.equal(plugin.preferredIndexerController(),null);
 });
+
+test('a 34px shrinking native viewport refits already fitted height without starting a new analysis',async t=>{
+  const f=setup();t.after(()=>f.controller.close());f.enable();const c=f.controller,v=f.viewer;
+  let h=800;v.container.getBoundingClientRect=()=>({left:0,right:640,top:0,bottom:h,height:h});
+  await c.request('height');
+  assert.ok(c.heightViewportFit);const inspected=f.session.metrics.analyzed.length;
+  const original=v.currentScale;
+  assert.equal(c.refitClippedHeight(),false);
+  c.pendingSpread={spread:0}; // current spread committed; its 50ms scroll-echo window remains
+  h-=34;v.container.clientHeight=h;assert.equal(c.refitClippedHeight(),true);
+  assert.ok(v.currentScale<original);
+  assert.equal(f.session.metrics.analyzed.length,inspected);
+  const ink=c.spreadContent(1,c.session.cache.get(1));
+  assert.ok(ink.top>=-2 && ink.bottom<=h+2);
+  assert.equal(c.refitClippedHeight(),false,'no repeated changes in the settled viewport');
+});
+test('a viewport contraction does not refit over manual pan, zoom, disabled mode or navigation',async t=>{
+  const f=setup();t.after(()=>f.controller.close());f.enable();const c=f.controller,v=f.viewer;
+  await c.request('height');v.container.clientHeight=700;const old=v.currentScale;
+  for(const [field,value] of [['manual',true],['dragging',true],['userHeldPage',1],['pendingSpread',{spread:1}],['mode','off'],['lastPage',3]]){
+    const previous=c[field];c[field]=value;assert.equal(c.refitClippedHeight(),false,field);c[field]=previous;
+  }
+  f.enable(false);assert.equal(c.refitClippedHeight(),false);assert.equal(v.currentScale,old);
+});
+test('a delayed position-identical native scroll does not suppress height fit; real input still does',async t=>{
+  const f=setup();t.after(()=>f.controller.close());f.enable();const c=f.controller,v=f.viewer;
+  await c.request('height');
+  const stamp=c.epoch,fit=c.heightViewportFit;
+  f.emitDom('scroll');assert.equal(c.epoch,stamp);assert.equal(c.heightViewportFit,fit);
+  f.emitDom('wheel',{});assert.equal(c.heightViewportFit,null);assert.equal(c.userHeldPage,1);
+  await c.request('height');v.container.scrollTop+=20;f.emitDom('scroll');
+  assert.equal(c.heightViewportFit,null);assert.equal(c.userHeldPage,1);
+  await c.request('height');f.emitDom('pointerdown',{});assert.equal(c.heightViewportFit,null);
+});
+test('explicit Height Fit centers synchronously with its zoom, before native deferred scroll notifications',async t=>{
+  const f=setup();t.after(()=>f.controller.close());f.enable();const c=f.controller,v=f.viewer;
+  c.mode='height';const original=v.currentScale;
+  const landing=c.apply(f.record,1,c.epoch,true);
+  assert.ok(v.currentScale!==original);assert.ok(c.heightViewportFit);
+  assert.equal(c.heightViewportFit.top,v.container.scrollTop);
+  const ink=c.spreadContent(1,f.record),root=v.container.getBoundingClientRect();
+  assert.ok(Math.abs((ink.top+ink.bottom)/2-(root.top+root.bottom)/2)<=2);
+  await landing;
+});

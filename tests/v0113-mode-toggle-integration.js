@@ -37,7 +37,11 @@ async function run(){let measurements={};try{
  ok(win.getComputedStyle(detect()).boxShadow!=='none','detect selected has visible ring');
  height().click();await until(()=>height().getAttribute('aria-pressed')==='true','height mode selected');
  await until(()=>{const c=plugin.controllers.get(reader._internalReader._primaryView);
-   return c && c.appliedEpoch===c.epoch;},'height fit settled before subsequent toolbar assertions');
+   if (!c || c.mode!=='height') return false;
+   const page=c.page(),rec=c.session.cache.get(page);if(!rec)return false;
+   const bounds=c.spreadContent(page,rec),root=c.container.getBoundingClientRect();
+   return bounds.top>=root.top-5 && bounds.bottom<=root.top+c.container.clientHeight+5;
+ },'visible content height fits before subsequent toolbar assertions');
  ok(win.getComputedStyle(height()).boxShadow!=='none','height selected has visible ring');
  ok(width().getAttribute('aria-pressed')==='false','width deselected by height');
  const controller=plugin.controllers.get(reader._internalReader._primaryView);

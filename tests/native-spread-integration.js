@@ -118,7 +118,8 @@ async function run(){try{
    const scaleBefore=v.currentScale;
    if(mode===2)reader.spreadMode=mode;
    else spreadButton().click();
-   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start),position:viewportPosition()}));
+   const box=()=>[c.container.clientWidth,c.container.clientHeight];
+   const firstFrame=await nextFrame(()=>({mode:v.spreadMode,edges:contentEdges(start),position:viewportPosition(),viewport:box()}));
    details.switchFits.push({mode,page,start,scaleBefore,scaleAfter:v.currentScale,firstFrame});
    assert(firstFrame.mode===mode && firstFrame.edges.every(edge=>edge>=-5),
      "First layout frame keeps all Height Fit content visible in layout "+mode);
@@ -128,21 +129,67 @@ async function run(){try{
    // does not measure the displayed page. Measure the actual layout on *every*
    // frame for longer than that old deadline, not only at the beginning/end.
    const frameClock=c.win.performance;
-   const since=frameClock.now(), proof={frames:0,elapsedMs:0,privateEpochCaughtUp:false,fail:null};
+   const since=frameClock.now(), proof={frames:0,elapsedMs:0,privateEpochCaughtUp:false,resizeEvents:[],fail:null};
+   let previousBox=firstFrame.viewport,expectedPosition=firstFrame.position,awaitingResize=false;
    do {
      const frame=await nextFrame(()=>({mode:v.spreadMode,page:c.lastPage,
-       edges:contentEdges(start),position:viewportPosition(),epoch:c.epoch,applied:c.appliedEpoch}));
+       edges:contentEdges(start),position:viewportPosition(),viewport:box(),epoch:c.epoch,applied:c.appliedEpoch}));
      proof.frames++; proof.elapsedMs=frameClock.now()-since;
      if(frame.epoch===frame.applied)proof.privateEpochCaughtUp=true;
-     if(frame.mode!==mode || frame.page!==start || !frame.edges.every(edge=>edge>=-5) ||
-         !frame.position.every((value,i)=>value===firstFrame.position[i])){
+     const resized=frame.viewport.some((v,i)=>v!==previousBox[i]);
+     const allVisible=frame.edges.every(edge=>edge>=-5);
+     if(resized){
+       proof.resizeEvents.push({from:previousBox,to:frame.viewport,atMs:proof.elapsedMs});
+       previousBox=frame.viewport;expectedPosition=null;
+       // rAF runs before ResizeObserver, then painting. Allow the observer
+       // this one rendering cycle, not a 500ms idle delay or a clipped next frame.
+       awaitingResize=!allVisible;
+     } else if(!allVisible){ proof.fail=frame;break; }
+     if(frame.mode!==mode || frame.page!==start ||
+       (expectedPosition && !frame.position.every((v,i)=>v===expectedPosition[i]))){
        proof.fail=frame;break;
      }
-   }while(proof.elapsedMs<650 || proof.frames<2);
+     if(allVisible){
+       awaitingResize=false;
+       if(!expectedPosition)expectedPosition=frame.position;
+     }
+   }while(proof.elapsedMs<650 || proof.frames<2 || awaitingResize);
    details.switchFits.at(-1).observed=proof;
    assert(!proof.fail && proof.frames>=2,"Every layout frame keeps the same fitted page or spread visible in layout "+mode);
    assert(!proof.fail && proof.elapsedMs>=650,"Height Fit retains its first-frame position in layout "+mode);
  }
+ // Reproduce Zotero 11's late 34px toolbar reflow deterministically in the
+ // native PDF reader, even on hosts where loading is faster. Check the same
+ // visible page, reduced scale, restored ink and no repeated writes.
+ const el=c.container, prior=el.getAttribute('style');
+ const fromBox=el.getBoundingClientRect(),origH=el.clientHeight,scaleBefore=v.currentScale;
+ const pageBefore=c.lastPage;
+ // The plugin's observer was registered when the reader opened. Measure the
+ // first paint opportunity *after* Gecko delivers the actual resized geometry,
+ // not a 100ms polling timer (e.g., 0 and 100, then no sample if a CPU stall
+ // crosses 200). Keep an outer timeout to catch a missing resize notification.
+ let observer;
+ const delivered=new Promise(resolve=>{
+   observer=new c.win.ResizeObserver(()=>{
+     if(el.clientHeight>origH-25)return;
+     observer.disconnect();
+     const at=c.win.performance.now();
+     c.win.requestAnimationFrame(()=>resolve({page:c.page(),scale:v.currentScale,
+       height:el.clientHeight,edges:contentEdges(pageBefore),fit:c.heightViewportFit,
+       held:c.userHeldPage,scrollTop:el.scrollTop,at,delay:c.win.performance.now()-at}));
+   });
+   observer.observe(el);
+ });
+ el.style.setProperty('max-height',Math.max(1,fromBox.height-34)+'px','important');
+ try{
+   const observed=await Promise.race([delivered,sleep(3000).then(()=>null)]);
+   assert(observed && observed.page===pageBefore && observed.scale<scaleBefore &&
+     observed.edges.every(e=>e>=-5),
+     'An actual 34px height shrink restores all ink by the first paint after resize delivery: '+
+     JSON.stringify(observed));
+   const corrected=viewportPosition();await assertSettled(corrected,"One resize refit remains settled at fixed viewport size");
+ }finally{observer.disconnect();if(prior===null)el.removeAttribute('style');else el.setAttribute('style',prior);}
+ await sleep(150);
  // Hold the second sheet's bounds as if its foreground detection were still running.
  const page=v.currentPageNumber, start=page%2===0?page-1:page;
  const visible=c.session.visible;

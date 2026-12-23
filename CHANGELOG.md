@@ -3,6 +3,7 @@
 ## 0.1.22 - 2026-12-23
 
 - Support Zotero 11.0.x while retaining the 9.0 minimum. Fix a small opening-position jump when Zotero finishes laying out its reader after the first width fit.
+- When a late toolbar layout shrinks a height-fitted spread, refit cached content immediately without rerunning analysis.
 - If you scroll, navigate or zoom, your position wins. Closed reader windows are ignored when selecting the active reader.
 - See [native regression record](tests/release-evidence.json) for the exact clients and known limits. No cache-format or PDF changes.
 

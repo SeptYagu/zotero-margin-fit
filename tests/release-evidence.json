@@ -1,10 +1,10 @@
 {
   "version": "0.1.22",
   "sourceBase": "20847b6a75669962be347c9a4389d234e4f38320",
-  "xpiSha256": "b935dc0704b36ecceb0984563b9f6e1a4d80cbd33ee980cb4a9059a859c79236",
-  "xpiBytes": 34503,
+  "xpiSha256": "e9d275fd8734273c5c570118e9c48fe71e3213f932d1c922df51189c7725af0f",
+  "xpiBytes": 35286,
   "unit": {
-    "passed": 121,
+    "passed": 125,
     "failed": 0
   },
   "platform": "Debian 13 x86-64; real official desktop Zotero Linux binaries in isolated headless profiles; no account or personal library",
@@ -13,11 +13,11 @@
       "buildID": "20260707150941",
       "checks": {
         "integration-bootstrap": 81,
-        "native-spread-integration": 44,
+        "native-spread-integration": 46,
         "previousStableInstallOrUpgradePublicPdfs": 11,
         "coldRestartDisableEnableUninstall": 5
       },
-      "totalVerifiedChecks": 141,
+      "totalVerifiedChecks": 143,
       "openingAnchorInPDFPoints": {
         "before": 386.70886075949363,
         "after": 386.5326278659613
@@ -27,7 +27,7 @@
       "buildID": "20261106171756",
       "checks": {
         "integration-bootstrap": 81,
-        "native-spread-integration": 44,
+        "native-spread-integration": 46,
         "v0112-content-page-integration": 28,
         "v0113-mode-toggle-integration": 34,
         "v0115-all-open-indexing-integration": 6,
@@ -38,7 +38,7 @@
         "previousStableInstallOrUpgradePublicPdfs": 11,
         "coldRestartDisableEnableUninstall": 5
       },
-      "totalVerifiedChecks": 262,
+      "totalVerifiedChecks": 264,
       "openingAnchorInPDFPoints": {
         "before": 386.70886075949363,
         "after": 386.5326278659613
@@ -48,7 +48,7 @@
       "buildID": "20261221185745",
       "checks": {
         "integration-bootstrap": 81,
-        "native-spread-integration": 44,
+        "native-spread-integration": 46,
         "v0112-content-page-integration": 28,
         "v0113-mode-toggle-integration": 34,
         "v0114-active-reader-integration": 5,
@@ -64,7 +64,7 @@
         "previousStableInstallOrUpgradePublicPdfs": 11,
         "coldRestartDisableEnableUninstall": 5
       },
-      "totalVerifiedChecks": 295,
+      "totalVerifiedChecks": 297,
       "openingAnchorInPDFPoints": {
         "before": 386.70886075949363,
         "after": 386.8771310993534
@@ -86,70 +86,30 @@
     }
   ],
   "findings": [
-    "Stock 0.1.21 was natively rejected on 11.0; 0.1.22 activates without overriding normal host version checks. Active 0.1.21 upgraded to 0.1.22 on 9.0.6/10.0.8. Off/height preferences survive; attachment bytes stayed identical on both samples in all three clients.",
-    "Previously reproduced 34 CSS pixel late viewport-height change displaced the restored center by approximately 5.69 PDF points; the corrected final 11.0 full-core run is recorded above. No PDF/caches are rewritten and new logic schedules no timer.",
-    "9.0.6 parallel-load first run missed the existing 480ms completion check for one single-page spread transition, with its first painted frame correct; unchanged final XPI and assertion passed all 44 checks when run serially.",
-    "An actual closed window on 9.0.6 exposed a dead-wrapper focus lookup; closed windows are skipped.",
-    "Across six native Zotero 11 runs (3 control / 3 final), 612 measured frames retained exactly the selected page, scale and scroll coordinates without clipped content. In 26 of those same frames, the private input epoch and applied epoch differed; they are not a visual completion signal. The release gate now checks every frame from first paint for at least 650ms rather than treating a 480ms private counter timeout as a visible jump."
+    "Zotero 11 refused official unmodified 0.1.21; 0.1.22 installs and activates normally. On 9.0.6 and 10.0.8, the installed 0.1.21 was upgraded in place, preserving the user’s mode and margin-detection preferences. Both public test PDFs had identical SHA-256 before and after on each client.",
+    "A 34 CSS-pixel reader-height change after the opening width fit previously displaced the restored center (5.69 PDF points). The native measurements above show the post-fix anchors.",
+    "Another native race clipped 32.84 CSS pixels following a 440→406 viewport contraction with unchanged scrollTop and scale. Its pre-fix GitHub run 51267633245 reproduced 11/12. Cached-height refit corrects real clipping before the next paint; no detector or timer is added. A programmatic scroll notification at the exact fitted position is not mistaken for a user override.",
+    "The release test observes the first paint after a real 34px content viewport shrink and verifies 650ms of subsequent stability. It also measures numeric page, scale, offset and content bounds over single/odd/even layouts. User wheel, touch and pointer activity immediately cancel the captured fit; a true movement or zoom is not overwritten. A matching already-committed spread can refit while native scroll notifications drain, but a requested different spread takes priority.",
+    "A dead-wrapper focus lookup after closing a native reader on Zotero 9.0.6 no longer interrupts selection of the live reader.",
+    "Forced viewport regression checks observe real rendered geometry for at least 650ms, rather than conflating a private controller epoch with a visible layout change.",
+    "The final XPI completes an explicit height-mode zoom and recenter atomically. Under the older implementation, a native initial scroll notification could interrupt between those writes and leave the page vertically displaced."
   ],
   "limits": [
     "Current Windows/macOS clients and physical mouse/keyboard were not exercised in this release pass. WebDriver tested trusted coordinate clicks in the native Linux reader.",
     "Previous-version upgrade uses normal local-file installation and native AddonManager; it does not claim verification of the new public update endpoint before its publication. This XPI is not an empirical test of every patch release, OS, future document or performance workload."
   ],
-  "frameTrace": [
-    {
-      "trial": 1,
-      "graphics": "0.1.21 with only 11 ceiling",
-      "frames": 102,
-      "privateEpochMismatch": 4,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    },
-    {
-      "trial": 2,
-      "graphics": "final 0.1.22",
-      "frames": 102,
-      "privateEpochMismatch": 5,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    },
-    {
-      "trial": 3,
-      "graphics": "0.1.21 with only 11 ceiling",
-      "frames": 102,
-      "privateEpochMismatch": 6,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    },
-    {
-      "trial": 4,
-      "graphics": "final 0.1.22",
-      "frames": 102,
-      "privateEpochMismatch": 2,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    },
-    {
-      "trial": 5,
-      "graphics": "0.1.21 with only 11 ceiling",
-      "frames": 102,
-      "privateEpochMismatch": 4,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    },
-    {
-      "trial": 6,
-      "graphics": "final 0.1.22",
-      "frames": 102,
-      "privateEpochMismatch": 5,
-      "changedViewport": 0,
-      "wrongPage": 0,
-      "clipped": 0
-    }
-  ]
+  "sameRunnerDifferential": {
+    "nativeClient": "11.0",
+    "preFixRun": "https://github.com/SeptYagu/zotero-margin-fit/actions/runs/51267633245",
+    "preFixClippedTrials": 11,
+    "preFixTrials": 12,
+    "finalRun": "https://github.com/SeptYagu/zotero-margin-fit/actions/runs/51271473112",
+    "finalXpiSha256": "e9d275fd8734273c5c570118e9c48fe71e3213f932d1c922df51189c7725af0f",
+    "finalTrials": 12,
+    "checksPerTrial": 46,
+    "totalVisibleFramesObserved": 1435,
+    "spontaneousViewportContractions": 12,
+    "failedTrials": 0,
+    "furtherForcedContractionPerTrialCssPx": 34
+  }
 }

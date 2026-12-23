@@ -73,11 +73,20 @@ var MarginFitRuntime = (() => {
         const ours=this.openingScrollTop;
         this.openingScrollTop=null;
         if (ours!=null && Math.abs(this.container.scrollTop-ours)<=0.5) return;
+        // PDF.js may dispatch its own fitted position after the mute interval.
+        // Only an exact landing in the same spread counts as our write. Real
+        // wheel, touch and pointer activity clears this token independently.
+        const f=this.heightViewportFit;
+        if (f && this.mode==="height" && this.viewer.currentScale===f.zoom &&
+            (this.viewer.spreadMode||0)===f.spread &&
+            C.spreadStart(this.viewer.currentPageNumber,f.spread)===f.page &&
+            Math.abs(this.container.scrollTop-f.top)<=0.5 &&
+            Math.abs(this.container.scrollLeft-f.left)<=0.5) return;
         if (!this.muted) this.input(true);
       });
       this.listen(this.container, "wheel", () => this.input(true), { passive: true });
       this.listen(this.container, "touchmove", () => this.input(true), { passive: true });
-      this.listen(this.win, "pointerdown", () => { this.dragging = true; this.input(); }, true);
+      this.listen(this.win, "pointerdown", () => { this.dragging = true; this.heightViewportFit=null; this.input(); }, true);
       this.listen(this.win, "pointerup", () => { this.dragging = false; this.arm(); }, true);
       this.listen(this.win, "pointercancel", () => { this.dragging = false; this.arm(); }, true);
       const handleKey=event => {
@@ -129,8 +138,9 @@ var MarginFitRuntime = (() => {
         this.resize = new this.win.ResizeObserver(() => {
           const size = [this.container.clientWidth,this.container.clientHeight];
           if (size.every((value,i) => value === this.size[i])) return;
-          const heightChanged = size[1] !== this.size[1];
+          const previousHeight=this.size[1],heightChanged=size[1]!==previousHeight;
           this.size = size;
+          if (size[1]<previousHeight-1 && this.refitClippedHeight()) return;
           if (heightChanged && this.openingAnchor) this.settleOpeningAnchor();
           if (this.muted) return;
           this.anchor = this.viewer.currentScale;
@@ -236,6 +246,36 @@ var MarginFitRuntime = (() => {
       if(old.pageBottom<root.top || old.pageTop>root.bottom)return this.page();
       return p;
     }
+    // The Zotero 11 reader may finish laying out a second toolbar long after
+    // the first fitted spread was painted. A correctly fitted spread can then
+    // lose its bottom lines without any scroll event. Refit from existing ink
+    // bounds in the resize callback; never start a detector or override a pan.
+    refitClippedHeight() {
+      const f=this.heightViewportFit;
+      if (!f || this.closed || this.mode!=="height" || !this.host.enabled() ||
+          this.dragging || this.manual || this.userHeldPage!=null ||
+          // A pending spread remains tracked during the 50ms scroll-echo
+          // window. If its spread is already visibly committed, an actual
+          // native resize must not be dropped during that window.
+          (this.pendingSpread && this.pendingSpread.spread!==f.spread) ||
+          this.viewer.currentScale!==f.zoom || (this.viewer.spreadMode||0)!==f.spread ||
+          C.spreadStart(this.viewer.currentPageNumber,f.spread)!==f.page ||
+          this.lastPage!==f.page) return false;
+      const record=this.session.cache.get(f.page);
+      if (!record) return false;
+      const root=this.container.getBoundingClientRect(), ink=this.spreadContent(f.page,record);
+      if (ink.top>=root.top-2 && ink.bottom<=root.top+this.container.clientHeight+2) return false;
+      const token=++this.epoch;
+      this.cancelTimer();
+      this.apply(record,f.page,token,true,false,false,true).then(()=>{
+        if (!this.closed && this.epoch===token) {
+          this.appliedEpoch=token;
+          this.spreadFitEpoch=token;
+          this.arm();
+        }
+      }).catch(error=>this.failure(error));
+      return true;
+    }
     // PDF.js can finish laying out Zotero's toolbar after the first fit. A
     // changed reader height shifts the center even when scrollTop is identical.
     // Hold only the opening anchor, not subsequent navigation or a user's pan.
@@ -261,7 +301,7 @@ var MarginFitRuntime = (() => {
       }
     }
     input(userMovement = false) {
-      if (userMovement) this.openingAnchor = null;
+      if (userMovement) { this.openingAnchor = null; this.heightViewportFit = null; }
       if (this.closed) return;
       // Do not infer a user override from pagechanging/resize/rotation events.
       // Genuine scroll, wheel, touch or navigation-key activity claims this page.
@@ -643,7 +683,11 @@ var MarginFitRuntime = (() => {
         }
         // Layout switches and page jumps read the new geometry immediately so
         // zoom and scrolling reach the same frame.
-        if (scaled && !navigation && !layoutChange)
+        // An explicit height fit is a single scale-and-center operation.
+        // During initial reader restoration PDF.js can report the old scroll
+        // in the next task, canceling the center and leaving the first lines
+        // offscreen. The same synchronous layout read is used for spread turns.
+        if (scaled && !navigation && !layoutChange && !(explicit && this.mode==="height"))
           await new Promise(resolve => this.host.setTimeout(resolve, 0));
         if (!valid()) return;
         const page = this.viewer.getPageView(p-1);
@@ -705,6 +749,10 @@ var MarginFitRuntime = (() => {
           this.settleOpeningAnchor();
         }
         this.lastPage = p;
+        if (this.mode==="height" && explicit) this.heightViewportFit={
+          page:p, zoom:this.viewer.currentScale, spread:this.viewer.spreadMode||0,
+          top:this.container.scrollTop,left:this.container.scrollLeft
+        };
         if (horizontalWritten || verticalWritten) {
           this.metrics.writes?.push({type:"position",page:p,
             x:this.container.scrollLeft,y:this.container.scrollTop,

@@ -1,29 +1,23 @@
-name: Read-only native spread differential
+name: Native public background update, old stable to live release
 on:
   push:
     branches: [compat/reader-frame-evidence]
 permissions: {contents: read}
 jobs:
-  geometry:
+  public-update:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [1,2,3]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
-      - name: Four isolated native runs and frame traces (no publishing)
+      - name: Check native Zotero 10.0.8 background update from the real public feed
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 'https://www.zotero.org/download/client/dl?channel=release&platform=linux-x86_64&version=11.0' -o "$RUNNER_TEMP/zotero.txz"
-          echo "b701b3a1c2350098211724a87dc39dcb15e37046ae818b5ff7010d7b545407ba  $RUNNER_TEMP/zotero.txz" | sha256sum -c -
-          tar -xf "$RUNNER_TEMP/zotero.txz" -C "$RUNNER_TEMP"; out=0
-          for i in 1 2 3 4; do
-            echo "Trace $i"
-            python3 tests/native-release-smoke.py "$RUNNER_TEMP/Zotero_linux-x86_64/zotero" 11.0 dist/zotero-margin-fit-0.1.22.xpi || out=1
-          done
-          exit "$out"
+          curl -fsSL --retry 3 'https://www.zotero.org/download/client/dl?channel=release&platform=linux-x86_64&version=10.0.8' -o "$RUNNER_TEMP/zotero.txz"
+          echo "a704cfd49f5de65507910e0cada4acf72097572201b3576583f0a92a32c1032b  $RUNNER_TEMP/zotero.txz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/zotero.txz" -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 'https://github.com/SeptYagu/zotero-margin-fit/releases/download/v0.1.21/zotero-margin-fit-0.1.21.xpi' -o dist/original-public.xpi
+          echo '837362752879ada071ca5c8a776cd97e9e9b12fc77c8ee69a3ce63e4a575b4e1  dist/original-public.xpi' | sha256sum -c -
+          python3 tests/public-update-runner.py "$RUNNER_TEMP/Zotero_linux-x86_64/zotero" 10.0.8 dist/zotero-margin-fit-0.1.22.xpi

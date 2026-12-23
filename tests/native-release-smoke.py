@@ -15,7 +15,10 @@ VERSION = MANIFEST['version']
 
 
 def suite(binary, version, xpi, driver):
-    with tempfile.TemporaryDirectory(prefix='marginfit-native-') as temp:
+    # Firefox content processes can write shutdown metadata a moment after the
+    # parent exits. Cleanup of this job-local temp dir must not erase a verified
+    # test outcome; no error from launch, results or assertions is suppressed.
+    with tempfile.TemporaryDirectory(prefix='marginfit-native-',ignore_cleanup_errors=True) as temp:
         work = Path(temp)
         for name in ['home', 'runtime', 'data', 'profile', 'cache', 'conf', 'tmp']:
             (work / name).mkdir(mode=0o700)
@@ -89,11 +92,14 @@ def suite(binary, version, xpi, driver):
                         raise RuntimeError('Native report did not verify the requested product and add-on versions')
                 print(f'{version} {driver}: {len(result["checks"])} checks',flush=True)
             finally:
-                if p.poll() is None:
-                    os.killpg(p.pid,signal.SIGTERM)
-                    try: p.wait(8)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(p.pid,signal.SIGKILL);p.wait(8)
+                # Also retire remaining children if the browser parent exited first.
+                try: os.killpg(p.pid,signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: p.wait(8)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(p.pid,signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    p.wait(8)
 
 
 if __name__=='__main__':

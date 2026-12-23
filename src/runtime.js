@@ -73,11 +73,20 @@ var MarginFitRuntime = (() => {
         const ours=this.openingScrollTop;
         this.openingScrollTop=null;
         if (ours!=null && Math.abs(this.container.scrollTop-ours)<=0.5) return;
+        // PDF.js may dispatch its own fitted position after the mute interval.
+        // Only an exact landing in the same spread counts as our write. Real
+        // wheel, touch and pointer activity clears this token independently.
+        const f=this.heightViewportFit;
+        if (f && this.mode==="height" && this.viewer.currentScale===f.zoom &&
+            (this.viewer.spreadMode||0)===f.spread &&
+            C.spreadStart(this.viewer.currentPageNumber,f.spread)===f.page &&
+            Math.abs(this.container.scrollTop-f.top)<=0.5 &&
+            Math.abs(this.container.scrollLeft-f.left)<=0.5) return;
         if (!this.muted) this.input(true);
       });
       this.listen(this.container, "wheel", () => this.input(true), { passive: true });
       this.listen(this.container, "touchmove", () => this.input(true), { passive: true });
-      this.listen(this.win, "pointerdown", () => { this.dragging = true; this.input(); }, true);
+      this.listen(this.win, "pointerdown", () => { this.dragging = true; this.heightViewportFit=null; this.input(); }, true);
       this.listen(this.win, "pointerup", () => { this.dragging = false; this.arm(); }, true);
       this.listen(this.win, "pointercancel", () => { this.dragging = false; this.arm(); }, true);
       const handleKey=event => {
@@ -288,7 +297,7 @@ var MarginFitRuntime = (() => {
       }
     }
     input(userMovement = false) {
-      if (userMovement) this.openingAnchor = null;
+      if (userMovement) { this.openingAnchor = null; this.heightViewportFit = null; }
       if (this.closed) return;
       // Do not infer a user override from pagechanging/resize/rotation events.
       // Genuine scroll, wheel, touch or navigation-key activity claims this page.
@@ -733,7 +742,8 @@ var MarginFitRuntime = (() => {
         }
         this.lastPage = p;
         if (this.mode==="height" && explicit) this.heightViewportFit={
-          page:p, zoom:this.viewer.currentScale, spread:this.viewer.spreadMode||0
+          page:p, zoom:this.viewer.currentScale, spread:this.viewer.spreadMode||0,
+          top:this.container.scrollTop,left:this.container.scrollLeft
         };
         if (horizontalWritten || verticalWritten) {
           this.metrics.writes?.push({type:"position",page:p,

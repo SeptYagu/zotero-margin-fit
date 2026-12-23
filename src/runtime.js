@@ -683,7 +683,11 @@ var MarginFitRuntime = (() => {
         }
         // Layout switches and page jumps read the new geometry immediately so
         // zoom and scrolling reach the same frame.
-        if (scaled && !navigation && !layoutChange)
+        // An explicit height fit is a single scale-and-center operation.
+        // During initial reader restoration PDF.js can report the old scroll
+        // in the next task, canceling the center and leaving the first lines
+        // offscreen. The same synchronous layout read is used for spread turns.
+        if (scaled && !navigation && !layoutChange && !(explicit && this.mode==="height"))
           await new Promise(resolve => this.host.setTimeout(resolve, 0));
         if (!valid()) return;
         const page = this.viewer.getPageView(p-1);

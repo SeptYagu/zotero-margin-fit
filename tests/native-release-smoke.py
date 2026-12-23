@@ -84,7 +84,7 @@ def suite(binary, version, xpi, driver):
                     if debug is not None and debug.poll() is None:
                         debug.terminate();debug.wait(5)
                 result=json.loads((work/'result.json').read_text())
-                expected={'integration-bootstrap.js':81,'native-spread-integration.js':44,'v0113-mode-toggle-integration.js':34}[driver]
+                expected={'integration-bootstrap.js':81,'native-spread-integration.js':46,'v0113-mode-toggle-integration.js':34}[driver]
                 print(json.dumps({'version':version,'checks':len(result.get('checks',[])), 'passed':result.get('passed'), 'error':result.get('error'), 'details':result.get('details',{}).get('switchFits')}),flush=True)
                 if not result.get('passed') or len(result.get('checks',[]))<expected:
                     raise RuntimeError(f'{driver}: {result.get("error") or "incomplete native checks"}')
